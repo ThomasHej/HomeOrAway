@@ -93,7 +93,7 @@ def _schema(hass: HomeAssistant) -> vol.Schema:
             vol.Required(CONF_TRANSMITTER): bool,
         }
     )
-    
+
 
 def _suggested(hass: HomeAssistant) -> dict[str, Any]:
     """Defaults, with the phone filled in when there is only one."""
