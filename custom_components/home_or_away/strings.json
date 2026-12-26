@@ -24,10 +24,10 @@
           "door_sensor": "Tells that the door was opened, which starts the check for you leaving. Pick any door contact sensor, your lock's own door sensor, or both. With several, any of them opening counts.",
           "lock": "Optional, but required for Unlock when coming home. It is only unlocked if that setting is on.",
           "beacon_uuid": "Pick your phone. Not listed? In the Home Assistant app: Settings, Companion app, Manage sensors, BLE Transmitter. Turn it on, set advertise mode to low latency, wait a minute and open this form again. You can also type the UUID.",
-          "phone_tracker": "Optional and not needed to unlock. The Companion app's device_tracker for your phone. It separates Away from Away, nearby, and is required to turn the transmitter off while away.",
+          "phone_tracker": "Optional and not needed to unlock. The Companion app's device_tracker for your phone; it must show a position (in the app, allow location all the time and turn on background location). Required to turn the transmitter off while away.",
           "zone": "Optional, used with the phone location. Zones are created under Settings, Areas, labels & zones. About 100 m radius is the smallest that works reliably.",
           "wifi_entity": "Optional, only used to see you leave or to notice you are home; it never unlocks. Use a router's device_tracker for the phone, or the phone's Wi-Fi connection sensor together with the name below.",
-          "ssid": "Only if the Wi-Fi entity above is the phone's SSID sensor. Type your network name exactly. Otherwise leave empty.",
+          "ssid": "Required if the Wi-Fi entity is the phone's Wi-Fi connection sensor. The list shows networks the phone has recently been on; you can also type the name. Otherwise leave empty.",
           "notify_service": "Optional. Where to send messages, such as dry run results and failed unlocks. For the Companion app it is mobile_app_ followed by the phone's name; see Developer tools, Actions, search for notify.",
           "leave_window": "After the door opens, your phone must go silent within this time to count as leaving. Otherwise you are still home. Default 180 s: long enough to take the lift down.",
           "ble_timeout": "How long the phone must be unheard before it counts as gone. Shorter notices leaving sooner; longer avoids false alarms from brief dropouts. Default 60 s.",
@@ -49,7 +49,8 @@
       "timeout_too_long": "Must be shorter than the leaving time",
       "no_sensor": "Choose at least one sensor",
       "location_required": "Needs phone location and a zone",
-      "lock_required": "Choose a lock, or turn off Unlock when coming home"
+      "lock_required": "Choose a lock, or turn off Unlock when coming home",
+      "ssid_required": "Choose your Wi-Fi name; the Wi-Fi entity is a network name sensor"
     },
     "abort": {
       "single_instance_allowed": "Already set up"
@@ -80,10 +81,10 @@
           "door_sensor": "Tells that the door was opened, which starts the check for you leaving. Pick any door contact sensor, your lock's own door sensor, or both. With several, any of them opening counts.",
           "lock": "Optional, but required for Unlock when coming home. It is only unlocked if that setting is on.",
           "beacon_uuid": "Pick your phone. Not listed? In the Home Assistant app: Settings, Companion app, Manage sensors, BLE Transmitter. Turn it on, set advertise mode to low latency, wait a minute and open this form again. You can also type the UUID.",
-          "phone_tracker": "Optional and not needed to unlock. The Companion app's device_tracker for your phone. It separates Away from Away, nearby, and is required to turn the transmitter off while away.",
+          "phone_tracker": "Optional and not needed to unlock. The Companion app's device_tracker for your phone; it must show a position (in the app, allow location all the time and turn on background location). Required to turn the transmitter off while away.",
           "zone": "Optional, used with the phone location. Zones are created under Settings, Areas, labels & zones. About 100 m radius is the smallest that works reliably.",
           "wifi_entity": "Optional, only used to see you leave or to notice you are home; it never unlocks. Use a router's device_tracker for the phone, or the phone's Wi-Fi connection sensor together with the name below.",
-          "ssid": "Only if the Wi-Fi entity above is the phone's SSID sensor. Type your network name exactly. Otherwise leave empty.",
+          "ssid": "Required if the Wi-Fi entity is the phone's Wi-Fi connection sensor. The list shows networks the phone has recently been on; you can also type the name. Otherwise leave empty.",
           "notify_service": "Optional. Where to send messages, such as dry run results and failed unlocks. For the Companion app it is mobile_app_ followed by the phone's name; see Developer tools, Actions, search for notify.",
           "leave_window": "After the door opens, your phone must go silent within this time to count as leaving. Otherwise you are still home. Default 180 s: long enough to take the lift down.",
           "ble_timeout": "How long the phone must be unheard before it counts as gone. Shorter notices leaving sooner; longer avoids false alarms from brief dropouts. Default 60 s.",
@@ -105,7 +106,8 @@
       "timeout_too_long": "Must be shorter than the leaving time",
       "no_sensor": "Choose at least one sensor",
       "location_required": "Needs phone location and a zone",
-      "lock_required": "Choose a lock, or turn off Unlock when coming home"
+      "lock_required": "Choose a lock, or turn off Unlock when coming home",
+      "ssid_required": "Choose your Wi-Fi name; the Wi-Fi entity is a network name sensor"
     }
   },
   "entity": {

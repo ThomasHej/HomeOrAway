@@ -37,6 +37,7 @@ from .const import (
     DOMAIN,
 )
 from .status import report
+from .wifi import recent_networks
 
 
 def _entity(domain: str | list[str]) -> selector.EntitySelector:
@@ -62,7 +63,7 @@ def _phone(hass: HomeAssistant) -> selector.SelectSelector:
     return selector.SelectSelector(
         selector.SelectSelectorConfig(
             options=[
-                selector.SelectOptionDict(value=uuid, label=state.name)
+                selector.SelectOptionDict(value=uuid, label=f"{state.name} ({uuid})")
                 for uuid, state in transmitters(hass).items()
             ],
             custom_value=True,
@@ -71,7 +72,7 @@ def _phone(hass: HomeAssistant) -> selector.SelectSelector:
     )
 
 
-def _schema(hass: HomeAssistant) -> vol.Schema:
+def _schema(hass: HomeAssistant, networks: list[str]) -> vol.Schema:
     return vol.Schema(
         {
             vol.Required(CONF_DOOR): selector.EntitySelector(
@@ -87,7 +88,13 @@ def _schema(hass: HomeAssistant) -> vol.Schema:
             vol.Optional(CONF_TRACKER): _entity("device_tracker"),
             vol.Optional(CONF_ZONE): _entity("zone"),
             vol.Optional(CONF_WIFI): _entity(["sensor", "binary_sensor", "device_tracker"]),
-            vol.Optional(CONF_SSID): str,
+            vol.Optional(CONF_SSID): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=networks,
+                    custom_value=True,
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
             vol.Optional(CONF_NOTIFY): str,
             vol.Required(CONF_WINDOW): _number(60, 900, "s"),
             vol.Required(CONF_BLE_TIMEOUT): _number(15, 300, "s"),
@@ -111,6 +118,11 @@ def _errors(user_input: dict[str, Any]) -> dict[str, str]:
         errors[CONF_DOOR] = "no_sensor"
     if user_input[CONF_UNLOCK] and not user_input.get(CONF_LOCK):
         errors[CONF_LOCK] = "lock_required"
+    # A sensor gives a network name, which means nothing without ours.
+    if user_input.get(CONF_WIFI, "").startswith("sensor.") and not user_input.get(
+        CONF_SSID
+    ):
+        errors[CONF_SSID] = "ssid_required"
     try:
         UUID(user_input[CONF_BEACON])
     except ValueError:
@@ -137,10 +149,12 @@ class HomeOrAwayConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None and not (errors := _errors(user_input)):
             self._data = user_input
             return await self.async_step_check()
+        current = user_input or _suggested(self.hass)
+        networks = await recent_networks(self.hass, current.get(CONF_WIFI))
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
-                _schema(self.hass), user_input or _suggested(self.hass)
+                _schema(self.hass, networks), current
             ),
             errors=errors,
         )
@@ -174,9 +188,12 @@ class HomeOrAwayOptionsFlow(OptionsFlow):
             self._data = user_input
             return await self.async_step_check()
         current = user_input or self.config_entry.options or self.config_entry.data
+        networks = await recent_networks(self.hass, current.get(CONF_WIFI))
         return self.async_show_form(
             step_id="init",
-            data_schema=self.add_suggested_values_to_schema(_schema(self.hass), current),
+            data_schema=self.add_suggested_values_to_schema(
+                _schema(self.hass, networks), current
+            ),
             errors=errors,
         )
 

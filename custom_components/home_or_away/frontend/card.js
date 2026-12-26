@@ -10,6 +10,8 @@ const TEXT = {
     yes: "yes", no: "no", unused: "not used", never: "never", dry: "dry run",
     connected: "connected", disconnected: "not connected", open: "open", closed: "closed",
     missing: "Home Or Away is not set up.",
+    presence: "Presence", detail: "Detailed state", noPosition: "unknown: the phone tracker has no position",
+    home: "Home", nearby: "Nearby", away: "Away", leaving_: "Leaving?", away_nearby: "Away, nearby",
     results: {},
   },
   da: {
@@ -21,6 +23,8 @@ const TEXT = {
     connected: "forbundet", disconnected: "ikke forbundet", open: "åben", closed: "lukket",
     locked: "låst", unlocked: "ulåst",
     missing: "Home Or Away er ikke sat op.",
+    presence: "Tilstedeværelse", detail: "Detaljeret status", noPosition: "ukendt: telefonens tracker har ingen position",
+    home: "Hjemme", nearby: "I nærheden", away: "Ude", leaving_: "På vej ud?", away_nearby: "Ude, i nærheden",
     results: {
       "leaving timer started": "nedtælling startet",
       "ignored, phone not heard": "ignoreret, telefonen høres ikke",
@@ -82,19 +86,26 @@ class HomeOrAwayDiagnostics extends HTMLElement {
       [t.receiver, or(a.ble_receiver)],
       [t.receivers, a.bluetooth_receivers],
       [t.transmitter, or(a.phone_transmitter)],
-      [t.wifi, flag(a.wifi_connected, t.connected, t.disconnected)],
-      [t.zone, flag(a.inside_zone, t.yes, t.no)],
+      [t.wifi, a.wifi_connected == null ? t.unused
+        : `${a.wifi_connected ? t.connected : t.disconnected} (${or(a.wifi_value)})`],
+      [t.zone, a.zone_problem === "no_position" ? t.noPosition : flag(a.inside_zone, t.yes, t.no)],
       [t.leaving, `${or(a.leaving_seconds_left)} s`],
       [t.lastDoor, result ? `${ago(a.last_door_opened)}: ${t.results[result] || result}` : t.never],
       [t.lastReturn, ago(a.last_unlock)],
     ];
-    const title = hass.formatEntityState ? hass.formatEntityState(state) : state.state;
+    const presence = hass.states["sensor.home_or_away_presence"]?.state;
+    const detail = state.state === "leaving" ? t.leaving_ : t[state.state] || state.state;
+    const top = [[t.presence, t[presence] || presence || "-"], [t.detail, detail]]
+      .map(([name, value]) =>
+        `<div style="flex:1"><div style="color:var(--secondary-text-color)">${escape(name)}</div><div style="font-size:1.6em">${escape(value)}</div></div>`)
+      .join("");
     const body = rows
       .map(([name, value]) =>
         `<tr><td style="padding:3px 12px 3px 0;color:var(--secondary-text-color)">${escape(name)}</td><td>${escape(value)}</td></tr>`)
       .join("");
     return `<ha-card header="Home Or Away"><div class="card-content">
-      <div style="font-size:1.6em;margin-bottom:8px">${escape(title)}${a.dry_run ? ` (${t.dry})` : ""}</div>
+      <div style="display:flex;gap:12px;margin-bottom:12px">${top}</div>
+      ${a.dry_run ? `<div style="margin-bottom:8px">(${t.dry})</div>` : ""}
       <table style="width:100%;border-collapse:collapse">${body}</table></div></ha-card>`;
   }
 }

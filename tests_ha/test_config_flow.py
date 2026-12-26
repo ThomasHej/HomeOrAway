@@ -91,7 +91,9 @@ async def test_lists_phone_and_needs_no_location(hass):
         DOMAIN, context={"source": SOURCE_USER}
     )
     fields = {str(key): value for key, value in result["data_schema"].schema.items()}
-    assert [o["value"] for o in fields["beacon_uuid"].config["options"]] == [uuid]
+    assert [o["label"] for o in fields["beacon_uuid"].config["options"]] == [
+        f"phone ble transmitter ({uuid})"
+    ]
 
     data = {k: v for k, v in INPUT.items() if k not in ("phone_tracker", "zone")}
     result = await hass.config_entries.flow.async_configure(

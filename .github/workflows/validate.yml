@@ -48,7 +48,7 @@ jobs:
           python - <<'PY' > requirements.txt
           import json, pathlib, homeassistant
           base = pathlib.Path(homeassistant.__file__).parent / "components"
-          for name in ("bluetooth", "bluetooth_adapters", "usb"):
+          for name in ("bluetooth", "bluetooth_adapters", "usb", "recorder"):
               print(*json.loads((base / name / "manifest.json").read_text()).get("requirements", []), sep="\n")
           PY
           pip install -r requirements.txt

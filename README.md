@@ -3,7 +3,7 @@
 Home Assistant integration that unlocks the front door when your Android phone
 comes back, without relying on a GPS geofence to detect vertical movement.
 
-Status: 0.6.0, not yet tried against real hardware. Keep **dry run** on at first.
+Status: 0.7.0, not yet tried against real hardware. Keep **dry run** on at first.
 
 ## How it works
 

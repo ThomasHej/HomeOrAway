@@ -254,6 +254,13 @@ class Controller:
             value = {"on": "open", "off": "closed"}.get(value, value)
         return state.name, value
 
+    def _zone_problem(self) -> str | None:
+        """Why we cannot tell whether the phone is inside the zone."""
+        tracker = self.conf.get(CONF_TRACKER)
+        if not (tracker and self.conf.get(CONF_ZONE)):
+            return "not_configured"
+        return "no_position" if self.inside is None else None
+
     def diagnostics(self, now: float) -> dict:
         """Everything the decision depends on, for the sensor's attributes.
 
@@ -264,6 +271,7 @@ class Controller:
             silent = int((now - self._heard.time) // 5 * 5)
         remaining = self.machine.remaining(now)
         lock = self.conf.get(CONF_LOCK)
+        wifi = self.conf.get(CONF_WIFI)
         phone = transmitters(self.hass).get(self.conf[CONF_BEACON].lower())
         return {
             "ble_heard": self.ble_present,
@@ -280,6 +288,8 @@ class Controller:
             "lock_state": self._describe(lock)[1] if lock else None,
             "wifi_connected": self.wifi if self.conf.get(CONF_WIFI) else None,
             "inside_zone": self.inside,
+            "zone_problem": self._zone_problem(),
+            "wifi_value": self._describe(wifi)[1] if wifi else None,
             "leaving_seconds_left": (
                 None if remaining is None else int(remaining // 5 * 5)
             ),
