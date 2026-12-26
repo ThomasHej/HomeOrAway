@@ -1,7 +1,6 @@
 """The setup form, run inside a real Home Assistant."""
 
 import logging
-from pathlib import Path
 import time
 from types import SimpleNamespace
 
@@ -10,7 +9,7 @@ from pytest_homeassistant_custom_component.common import async_mock_service
 
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers.template import Template
+from homeassistant.setup import async_setup_component
 
 DOMAIN = "home_or_away"
 
@@ -110,7 +109,7 @@ async def test_lists_phone_and_needs_no_location(hass):
 
 @pytest.mark.parametrize("dry_run", [True, False])
 async def test_return_without_lock(hass, monkeypatch, caplog, dry_run):
-    """The unlock event, the log and the diagnostics card."""
+    """The unlock event, the log and the diagnostics."""
     hass.states.async_set("binary_sensor.front", "off", {"device_class": "door"})
     events = []
     hass.bus.async_listen("home_or_away_unlock", events.append)
@@ -146,13 +145,6 @@ async def test_return_without_lock(hass, monkeypatch, caplog, dry_run):
     assert attributes["ble_signal"] == -60
     assert attributes["doors"] == {"front": "closed"}
     assert attributes["lock_state"] is None
-
-    readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
-    card = readme.split("content: |\n")[1].split("\n```")[0]
-    card = "\n".join(line[2:] for line in card.split("\n"))
-    rendered = Template(card, hass).async_render()
-    assert "| Door: front | closed |" in rendered
-    assert "| Signal (unlocks from) | -60 dBm (-100) |" in rendered
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     logging.getLogger("custom_components.home_or_away.controller").setLevel(0)
@@ -202,3 +194,11 @@ async def test_unlocks_only_when_asked(hass, monkeypatch, unlock):
     assert len(calls) == (1 if unlock else 0)
 
     assert await hass.config_entries.async_unload(result["result"].entry_id)
+
+
+async def test_card_is_served(hass, hass_client):
+    assert await async_setup_component(hass, DOMAIN, {})
+    client = await hass_client()
+    response = await client.get("/home_or_away/card.js")
+    assert response.status == 200
+    assert "home-or-away-diagnostics" in await response.text()

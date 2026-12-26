@@ -3,7 +3,7 @@
 Home Assistant integration that unlocks the front door when your Android phone
 comes back, without relying on a GPS geofence to detect vertical movement.
 
-Status: 0.5.0, not yet tried against real hardware. Keep **dry run** on at first.
+Status: 0.6.0, not yet tried against real hardware. Keep **dry run** on at first.
 
 ## How it works
 
@@ -104,34 +104,12 @@ Bluetooth returns and not during dry run.
 
 ## Diagnostics card
 
-On a dashboard: *Edit → Add card → Manual*, and paste:
+On a dashboard: *Edit → Add card*, search for **Home Or Away Diagnostics**.
+Reload the browser (or restart the app) if it is not listed after an update.
+In YAML it is `type: custom:home-or-away-diagnostics`.
 
-```yaml
-type: markdown
-title: Home Or Away
-content: |
-  {% set s = 'sensor.home_or_away' %}
-  {% set a = states[s].attributes if states[s] else {} %}
-  {% macro ago(t) %}{{ relative_time(as_datetime(t)) ~ ' ago' if t else 'never' }}{% endmacro %}
-  ## {{ state_translated(s) }}{{ ' (dry run)' if a.dry_run }}
-
-  | Part | Now |
-  |---|---|
-  {% for name, value in (a.doors or {}).items() %}| Door: {{ name }} | {{ value }} |
-  {% endfor %}| Lock | {{ a.lock_state or 'not used' }} |
-  | Phone heard | {{ 'yes' if a.ble_heard else 'no' }} |
-  | Signal (unlocks from) | {{ a.ble_signal if a.ble_signal is not none else '-' }} dBm ({{ a.ble_min_signal }}) |
-  | Silent for (gone after) | {{ a.ble_silent_seconds if a.ble_silent_seconds is not none else '-' }} s ({{ a.ble_timeout_seconds }}) |
-  | Heard by | {{ a.ble_receiver or '-' }} |
-  | Bluetooth receivers | {{ a.bluetooth_receivers }} |
-  | Phone transmitter | {{ a.phone_transmitter or 'unknown' }} |
-  | Wi-Fi | {{ 'not used' if a.wifi_connected is none else 'connected' if a.wifi_connected else 'not connected' }} |
-  | In zone | {{ 'unknown or not used' if a.inside_zone is none else 'yes' if a.inside_zone else 'no' }} |
-  | Leaving time left | {{ a.leaving_seconds_left if a.leaving_seconds_left is not none else '-' }} s |
-  | Door last opened | {{ ago(a.last_door_opened) }}: {{ a.last_door_result or '-' }} |
-  | Last return | {{ ago(a.last_unlock) }} |
-```
-
+It shows the doors, lock, phone signal and receiver, transmitter, Wi-Fi, zone,
+leaving countdown and the last door and return events, in English or Danish.
 Times in seconds move in steps of 5.
 
 ## Verbose logging
