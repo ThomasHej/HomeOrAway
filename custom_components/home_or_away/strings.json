@@ -1,0 +1,71 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Or Away",
+        "data": {
+          "door_sensor": "Front door sensor (on = open)",
+          "lock": "Lock",
+          "beacon_uuid": "Phone's BLE Transmitter UUID",
+          "phone_tracker": "Phone location (Companion app device tracker)",
+          "zone": "Geofence zone",
+          "wifi_entity": "Wi-Fi entity (optional)",
+          "ssid": "Home Wi-Fi name (only if the Wi-Fi entity is the phone's SSID sensor)",
+          "notify_service": "Phone notify service, e.g. mobile_app_my_phone (optional)",
+          "leave_window": "Time after door opens in which the phone must disappear",
+          "ble_timeout": "Silence before Bluetooth counts as lost",
+          "min_rssi": "Weakest signal that unlocks (-100 = any)",
+          "dry_run": "Dry run: notify only, never unlock",
+          "control_transmitter": "Turn BLE Transmitter off while outside the zone"
+        }
+      }
+    },
+    "error": {
+      "invalid_uuid": "Not a valid UUID",
+      "notify_required": "Needed to control the transmitter",
+      "timeout_too_long": "Must be shorter than the leaving time"
+    },
+    "abort": {
+      "single_instance_allowed": "Already set up"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Home Or Away",
+        "data": {
+          "door_sensor": "Front door sensor (on = open)",
+          "lock": "Lock",
+          "beacon_uuid": "Phone's BLE Transmitter UUID",
+          "phone_tracker": "Phone location (Companion app device tracker)",
+          "zone": "Geofence zone",
+          "wifi_entity": "Wi-Fi entity (optional)",
+          "ssid": "Home Wi-Fi name (only if the Wi-Fi entity is the phone's SSID sensor)",
+          "notify_service": "Phone notify service, e.g. mobile_app_my_phone (optional)",
+          "leave_window": "Time after door opens in which the phone must disappear",
+          "ble_timeout": "Silence before Bluetooth counts as lost",
+          "min_rssi": "Weakest signal that unlocks (-100 = any)",
+          "dry_run": "Dry run: notify only, never unlock",
+          "control_transmitter": "Turn BLE Transmitter off while outside the zone"
+        }
+      }
+    },
+    "error": {
+      "invalid_uuid": "Not a valid UUID",
+      "notify_required": "Needed to control the transmitter",
+      "timeout_too_long": "Must be shorter than the leaving time"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "state": {
+        "state": {
+          "home": "Home",
+          "leaving": "Leaving?",
+          "away_nearby": "Away, nearby",
+          "away": "Away"
+        }
+      }
+    }
+  }
+}

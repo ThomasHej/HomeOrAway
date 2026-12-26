@@ -1,0 +1,123 @@
+"""Setup and options forms."""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID
+
+import voluptuous as vol
+
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
+from homeassistant.core import callback
+from homeassistant.helpers import selector
+
+from .const import (
+    CONF_BEACON,
+    CONF_BLE_TIMEOUT,
+    CONF_DOOR,
+    CONF_DRY_RUN,
+    CONF_LOCK,
+    CONF_MIN_RSSI,
+    CONF_NOTIFY,
+    CONF_SSID,
+    CONF_TRACKER,
+    CONF_TRANSMITTER,
+    CONF_WIFI,
+    CONF_WINDOW,
+    CONF_ZONE,
+    DEFAULTS,
+    DOMAIN,
+)
+
+
+def _entity(domain: str | list[str]) -> selector.EntitySelector:
+    return selector.EntitySelector(selector.EntitySelectorConfig(domain=domain))
+
+
+def _number(low: int, high: int, unit: str) -> vol.All:
+    return vol.All(
+        selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=low,
+                max=high,
+                unit_of_measurement=unit,
+                mode=selector.NumberSelectorMode.BOX,
+            )
+        ),
+        vol.Coerce(int),
+    )
+
+
+SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_DOOR): _entity("binary_sensor"),
+        vol.Required(CONF_LOCK): _entity("lock"),
+        vol.Required(CONF_BEACON): str,
+        vol.Required(CONF_TRACKER): _entity("device_tracker"),
+        vol.Required(CONF_ZONE): _entity("zone"),
+        vol.Optional(CONF_WIFI): _entity(["sensor", "binary_sensor", "device_tracker"]),
+        vol.Optional(CONF_SSID): str,
+        vol.Optional(CONF_NOTIFY): str,
+        vol.Required(CONF_WINDOW): _number(60, 900, "s"),
+        vol.Required(CONF_BLE_TIMEOUT): _number(15, 300, "s"),
+        vol.Required(CONF_MIN_RSSI): _number(-100, -30, "dBm"),
+        vol.Required(CONF_DRY_RUN): bool,
+        vol.Required(CONF_TRANSMITTER): bool,
+    }
+)
+
+
+def _errors(user_input: dict[str, Any]) -> dict[str, str]:
+    errors = {}
+    try:
+        UUID(user_input[CONF_BEACON])
+    except ValueError:
+        errors[CONF_BEACON] = "invalid_uuid"
+    if user_input[CONF_TRANSMITTER] and not user_input.get(CONF_NOTIFY):
+        errors[CONF_NOTIFY] = "notify_required"
+    if user_input[CONF_BLE_TIMEOUT] >= user_input[CONF_WINDOW]:
+        errors[CONF_BLE_TIMEOUT] = "timeout_too_long"
+    return errors
+
+
+class HomeOrAwayConfigFlow(ConfigFlow, domain=DOMAIN):
+    VERSION = 1
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None and not (errors := _errors(user_input)):
+            return self.async_create_entry(title="Home Or Away", data=user_input)
+        return self.async_show_form(
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(
+                SCHEMA, user_input or DEFAULTS
+            ),
+            errors=errors,
+        )
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return HomeOrAwayOptionsFlow()
+
+
+class HomeOrAwayOptionsFlow(OptionsFlow):
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None and not (errors := _errors(user_input)):
+            return self.async_create_entry(data=user_input)
+        current = user_input or self.config_entry.options or self.config_entry.data
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(SCHEMA, current),
+            errors=errors,
+        )

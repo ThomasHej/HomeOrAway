@@ -1,0 +1,84 @@
+# Home Or Away
+
+Home Assistant integration that unlocks the front door when your Android phone
+comes back, without relying on a GPS geofence to detect vertical movement.
+
+Status: 0.1.0, not yet tried against real hardware. Keep **dry run** on at first.
+
+## How it works
+
+| State | Event | Next state |
+|---|---|---|
+| Home | Door opens while the phone is heard | Leaving? |
+| Leaving? | Bluetooth and Wi-Fi both lost | Away, nearby |
+| Leaving? | Time runs out (3 min) | Home |
+| Away, nearby | Phone leaves the zone | Away |
+| Away | Phone enters the zone | Away, nearby |
+| Away or Away, nearby | Bluetooth heard | **Unlock**, then Leaving? |
+| Away or Away, nearby | Wi-Fi connected for 10 min | Home |
+
+The state is shown in `sensor.home_or_away`.
+
+## Requirements
+
+- Home Assistant 2025.3 or newer.
+- At least one Bluetooth receiver HA can use, for example a Shelly Gen2 or
+  newer with the Bluetooth scanner set to *Active* in the Shelly integration.
+- The Home Assistant Companion app on Android.
+- A door contact sensor and a lock entity.
+
+## Phone
+
+1. *Settings → Companion app → Manage sensors → BLE Transmitter*: turn it on,
+   set advertise mode to *low latency*, and copy the **UUID**.
+2. Set the Home Assistant app's battery use to *Unrestricted*.
+3. Allow location access all the time.
+
+## Install
+
+With HACS:
+
+1. HACS → ⋮ → *Custom repositories*, add
+   `https://github.com/ThomasHej/HomeOrAway` as type *Integration*.
+2. Download **Home Or Away** and restart Home Assistant.
+3. *Settings → Devices & services → Add integration → Home Or Away*.
+
+Without HACS, copy `custom_components/home_or_away` into your HA
+`config/custom_components` folder, restart, and do step 3.
+
+The geofence is an ordinary zone: create one under *Settings → Areas, labels &
+zones → Zones* and set its radius there. About 100 m is the smallest radius to
+expect to work reliably.
+
+Wi-Fi is optional. Use either a router-based `device_tracker` for the phone, or
+the Companion app's Wi-Fi connection sensor together with your Wi-Fi name. Do
+not use the Companion app's own device tracker here: it says `home` based on GPS.
+
+## Testing
+
+With dry run on, you get a notification where the door would have unlocked.
+
+- Leave for 5 minutes and check that the state reaches *Away, nearby*.
+- Walk back and note where you are when the notification arrives.
+- Stay home for a few days and check that the state never leaves *Home* or
+  *Leaving?*.
+
+If it unlocks too early, raise the weakest signal that unlocks, for example to
+-80 dBm. `ble_signal` on the sensor shows what is being heard.
+
+## Limits
+
+- A trip shorter than the Bluetooth timeout (60 s) is not noticed.
+- If Bluetooth drops for that long while you are just outside, or just after
+  you left, hearing it again unlocks the door.
+- Anyone standing at the door with you gets in too.
+- With *Turn BLE Transmitter off* enabled, a lost "turn on" message leaves you
+  locked out. It is off by default.
+
+## Tests
+
+`python -m unittest discover tests`
+
+## License
+
+[MIT](LICENSE)
