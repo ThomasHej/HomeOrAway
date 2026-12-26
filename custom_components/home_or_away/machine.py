@@ -22,6 +22,8 @@ class Machine:
         self.state = state if state in STATES else HOME
         self._deadline = now + window if self.state == LEAVING else None
         self._wifi_since: float | None = None
+        # How you last got home: "bluetooth" or "wifi".
+        self.arrived_by: str | None = None
 
     def remaining(self, now: float) -> float | None:
         """Seconds left of the leaving window, or None when not leaving."""
@@ -66,6 +68,7 @@ class Machine:
         # missed geofence event cannot lock you out.
         if ble_near:
             self._start_leaving(now)
+            self.arrived_by = "bluetooth"
             return True
 
         if not wifi:
@@ -74,6 +77,7 @@ class Machine:
             self._wifi_since = now
         elif now - self._wifi_since >= WIFI_HOME_AFTER:
             self.state = HOME
+            self.arrived_by = "wifi"
             return False
 
         if self.state == AWAY_NEARBY and inside is False:

@@ -16,6 +16,7 @@ CONF_MIN_RSSI = "min_rssi"
 CONF_DRY_RUN = "dry_run"
 CONF_TRANSMITTER = "control_transmitter"
 CONF_VERBOSE = "verbose"
+CONF_UNLOCK = "unlock_when_home"
 
 EVENT_UNLOCK = f"{DOMAIN}_unlock"
 
@@ -26,4 +27,5 @@ DEFAULTS = {
     CONF_DRY_RUN: True,
     CONF_TRANSMITTER: False,
     CONF_VERBOSE: False,
+    CONF_UNLOCK: False,
 }

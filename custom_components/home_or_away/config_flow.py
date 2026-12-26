@@ -28,6 +28,7 @@ from .const import (
     CONF_SSID,
     CONF_TRACKER,
     CONF_TRANSMITTER,
+    CONF_UNLOCK,
     CONF_VERBOSE,
     CONF_WIFI,
     CONF_WINDOW,
@@ -81,6 +82,7 @@ def _schema(hass: HomeAssistant) -> vol.Schema:
                 )
             ),
             vol.Optional(CONF_LOCK): _entity("lock"),
+            vol.Required(CONF_UNLOCK, default=False): bool,
             vol.Required(CONF_BEACON): _phone(hass),
             vol.Optional(CONF_TRACKER): _entity("device_tracker"),
             vol.Optional(CONF_ZONE): _entity("zone"),
@@ -107,6 +109,8 @@ def _errors(user_input: dict[str, Any]) -> dict[str, str]:
     errors = {}
     if not user_input[CONF_DOOR]:
         errors[CONF_DOOR] = "no_sensor"
+    if user_input[CONF_UNLOCK] and not user_input.get(CONF_LOCK):
+        errors[CONF_LOCK] = "lock_required"
     try:
         UUID(user_input[CONF_BEACON])
     except ValueError:

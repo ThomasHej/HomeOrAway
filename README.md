@@ -3,7 +3,7 @@
 Home Assistant integration that unlocks the front door when your Android phone
 comes back, without relying on a GPS geofence to detect vertical movement.
 
-Status: 0.4.0, not yet tried against real hardware. Keep **dry run** on at first.
+Status: 0.5.0, not yet tried against real hardware. Keep **dry run** on at first.
 
 ## How it works
 
@@ -17,7 +17,14 @@ Status: 0.4.0, not yet tried against real hardware. Keep **dry run** on at first
 | Away or Away, nearby | Bluetooth heard | **Unlock**, then Leaving? |
 | Away or Away, nearby | Wi-Fi connected for 10 min | Home |
 
-The state is shown in `sensor.home_or_away`.
+The detailed state is shown in `sensor.home_or_away`. For automations there is
+also `sensor.home_or_away_presence`:
+
+| Presence | Detailed state |
+|---|---|
+| Home (`home`) | Home, Leaving? |
+| Nearby (`nearby`) | Away, nearby |
+| Away (`away`) | Away (needs phone location and zone) |
 
 ## Requirements
 
@@ -26,7 +33,7 @@ The state is shown in `sensor.home_or_away`.
   newer with the Bluetooth scanner set to *Active* in the Shelly integration.
 - The Home Assistant Companion app on Android.
 - One or more door contact sensors (a lock's built-in door sensor works).
-- A lock entity, unless you unlock with your own automation.
+- A lock entity, if the integration is to unlock for you.
 
 Before saving, setup lists the chosen devices, the number of Bluetooth
 receivers and whether the phone is heard, so you can see what is active.
@@ -62,21 +69,38 @@ Wi-Fi is optional. Use either a router-based `device_tracker` for the phone, or
 the Companion app's Wi-Fi connection sensor together with your Wi-Fi name. Do
 not use the Companion app's own device tracker here: it says `home` based on GPS.
 
-## Unlocking with your own automation
+## Unlocking
 
-Leave *Lock* empty (or keep it and add extra actions). When the phone comes back
-and dry run is off, the integration sends the event `home_or_away_unlock`:
+Either turn on *Unlock when coming home* and choose a lock, or leave it off and
+use your own automation:
 
 ```yaml
-alias: Unlock on return
+alias: Unlock when coming home
 triggers:
-  - trigger: event
-    event_type: home_or_away_unlock
+  - trigger: state
+    entity_id: sensor.home_or_away_presence
+    from: [nearby, away]
+    to: home
+conditions:
+  - condition: state
+    entity_id: sensor.home_or_away_presence
+    attribute: arrived_by
+    state: bluetooth
 actions:
   - action: lock.unlock
     target:
       entity_id: lock.front_door
 ```
+
+Keep both extra lines:
+
+- `from` stops it running when Home Assistant restarts.
+- `arrived_by` stops it unlocking when presence returns to Home only because
+  the phone was on Wi-Fi for 10 minutes, which can happen outside the door.
+
+**Dry run does not stop your own automation**: the sensor changes as normal.
+The event `home_or_away_unlock` is an alternative trigger; it is only sent for
+Bluetooth returns and not during dry run.
 
 ## Diagnostics card
 
@@ -105,7 +129,7 @@ content: |
   | In zone | {{ 'unknown or not used' if a.inside_zone is none else 'yes' if a.inside_zone else 'no' }} |
   | Leaving time left | {{ a.leaving_seconds_left if a.leaving_seconds_left is not none else '-' }} s |
   | Door last opened | {{ ago(a.last_door_opened) }}: {{ a.last_door_result or '-' }} |
-  | Last unlock | {{ ago(a.last_unlock) }} |
+  | Last return | {{ ago(a.last_unlock) }} |
 ```
 
 Times in seconds move in steps of 5.

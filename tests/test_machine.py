@@ -85,6 +85,7 @@ class MachineTest(unittest.TestCase):
         step(machine, 100, wifi=True)
         step(machine, 100 + m.WIFI_HOME_AFTER, wifi=True)
         self.assertEqual(machine.state, m.HOME)
+        self.assertEqual(machine.arrived_by, "wifi")
 
     def test_unknown_location_changes_nothing(self):
         machine = self.away()

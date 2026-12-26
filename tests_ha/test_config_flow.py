@@ -6,6 +6,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from pytest_homeassistant_custom_component.common import async_mock_service
 
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
@@ -24,6 +25,7 @@ INPUT = {
     "min_rssi": -100,
     "dry_run": True,
     "control_transmitter": False,
+    "unlock_when_home": True,
 }
 
 
@@ -115,6 +117,7 @@ async def test_return_without_lock(hass, monkeypatch, caplog, dry_run):
     data = {
         **{k: v for k, v in INPUT.items() if k != "lock"},
         "door_sensor": ["binary_sensor.front"],
+        "unlock_when_home": False,
         "dry_run": dry_run,
         "verbose": True,
     }
@@ -134,6 +137,8 @@ async def test_return_without_lock(hass, monkeypatch, caplog, dry_run):
     controller.machine.state = "away"
     controller._evaluate()
     await hass.async_block_till_done()
+    assert hass.states.get("sensor.home_or_away_presence").state == "home"
+    await hass.async_block_till_done()
 
     assert len(events) == (0 if dry_run else 1)
     assert ("Dry run, not unlocking" if dry_run else "Unlocking") in caplog.text
@@ -151,3 +156,49 @@ async def test_return_without_lock(hass, monkeypatch, caplog, dry_run):
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     logging.getLogger("custom_components.home_or_away.controller").setLevel(0)
+
+
+async def test_unlock_needs_a_lock(hass):
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {k: v for k, v in INPUT.items() if k != "lock"}
+    )
+    assert result["errors"] == {"lock": "lock_required"}
+
+
+@pytest.mark.parametrize("unlock", [True, False])
+async def test_unlocks_only_when_asked(hass, monkeypatch, unlock):
+    calls = async_mock_service(hass, "lock", "unlock")
+    data = {
+        **INPUT,
+        "door_sensor": ["binary_sensor.front"],
+        "unlock_when_home": unlock,
+        "dry_run": False,
+    }
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], data)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    await hass.async_block_till_done()
+    controller = result["result"].runtime_data
+
+    controller.machine.state = "away_nearby"
+    controller._evaluate()
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.home_or_away_presence").state == "nearby"
+
+    heard = SimpleNamespace(time=time.monotonic(), rssi=-60, source="shelly")
+    monkeypatch.setattr(
+        "custom_components.home_or_away.controller.last_heard", lambda *_: heard
+    )
+    controller._evaluate()
+    await hass.async_block_till_done()
+    presence = hass.states.get("sensor.home_or_away_presence")
+    assert presence.state == "home"
+    assert presence.attributes["arrived_by"] == "bluetooth"
+    assert len(calls) == (1 if unlock else 0)
+
+    assert await hass.config_entries.async_unload(result["result"].entry_id)

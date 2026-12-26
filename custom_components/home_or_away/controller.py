@@ -31,6 +31,7 @@ from .const import (
     CONF_SSID,
     CONF_TRACKER,
     CONF_TRANSMITTER,
+    CONF_UNLOCK,
     CONF_VERBOSE,
     CONF_WIFI,
     CONF_WINDOW,
@@ -63,7 +64,7 @@ class Controller:
         self.last_unlock: str | None = None
         self._grace_until = 0.0
         self._published: tuple | None = None
-        self._shown: dict | None = None
+        self._shown: tuple | None = None
         self._heard: bluetooth.BluetoothServiceInfoBleak | None = None
         self._logged: dict = {}
         self._next_signal_log = 0.0
@@ -233,7 +234,7 @@ class Controller:
                 1,
             )
 
-        shown = self.diagnostics(now)
+        shown = (after, self.diagnostics(now))
         if shown != self._shown:
             self._shown = shown
             async_dispatcher_send(self.hass, SIGNAL_UPDATE)
@@ -308,14 +309,17 @@ class Controller:
     async def _async_unlock(self, rssi: int) -> None:
         if self.conf[CONF_DRY_RUN]:
             _LOGGER.debug("Dry run, not unlocking (signal %s dBm)", rssi)
-            await self._async_notify(f"Dry run: would unlock now (signal {rssi} dBm)")
+            what = "would unlock now" if self.conf[CONF_UNLOCK] else "phone is back"
+            await self._async_notify(f"Dry run: {what} (signal {rssi} dBm)")
             return
-        _LOGGER.debug("Unlocking (signal %s dBm)", rssi)
+        _LOGGER.debug("Phone is back (signal %s dBm)", rssi)
         # For your own automations. Not sent during dry run.
         self.hass.bus.async_fire(EVENT_UNLOCK, {"rssi": rssi})
-        if not (lock := self.conf.get(CONF_LOCK)):
-            await self._async_notify("Phone is back: unlock event sent")
+        lock = self.conf.get(CONF_LOCK)
+        if not (self.conf[CONF_UNLOCK] and lock):
+            await self._async_notify("Phone is back")
             return
+        _LOGGER.debug("Unlocking %s", lock)
         try:
             await self.hass.services.async_call(
                 "lock", "unlock", {"entity_id": lock}, blocking=True

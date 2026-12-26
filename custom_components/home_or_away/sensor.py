@@ -11,7 +11,10 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import HomeOrAwayEntry
 from .controller import SIGNAL_UPDATE, Controller
-from .machine import STATES
+from .machine import AWAY, AWAY_NEARBY, HOME, LEAVING, STATES
+
+# Leaving still counts as home: the phone has not disappeared yet.
+PRESENCE = {HOME: "home", LEAVING: "home", AWAY_NEARBY: "nearby", AWAY: "away"}
 
 
 async def async_setup_entry(
@@ -19,7 +22,12 @@ async def async_setup_entry(
     entry: HomeOrAwayEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    async_add_entities([StateSensor(entry.runtime_data, entry.entry_id)])
+    async_add_entities(
+        [
+            StateSensor(entry.runtime_data, entry.entry_id),
+            PresenceSensor(entry.runtime_data, entry.entry_id),
+        ]
+    )
 
 
 class StateSensor(SensorEntity):
@@ -56,3 +64,24 @@ class StateSensor(SensorEntity):
     @callback
     def _update(self) -> None:
         self.async_write_ha_state()
+
+
+class PresenceSensor(StateSensor):
+    """Home, Nearby or Away, for use in automations."""
+
+    _attr_name = "Presence"
+    _attr_options = ["home", "nearby", "away"]
+    _attr_translation_key = "presence"
+
+    def __init__(self, controller: Controller, entry_id: str) -> None:
+        super().__init__(controller, entry_id)
+        self._attr_unique_id = f"{entry_id}_presence"
+        self.entity_id = "sensor.home_or_away_presence"
+
+    @property
+    def native_value(self) -> str:
+        return PRESENCE[self._controller.machine.state]
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"arrived_by": self._controller.machine.arrived_by}
