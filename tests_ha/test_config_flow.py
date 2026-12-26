@@ -141,7 +141,7 @@ async def test_return_without_lock(hass, monkeypatch, caplog, dry_run):
     await hass.async_block_till_done()
 
     assert len(events) == (0 if dry_run else 1)
-    assert ("Dry run, not unlocking" if dry_run else "Unlocking") in caplog.text
+    assert ("Dry run, not unlocking" if dry_run else "Phone is back") in caplog.text
     attributes = hass.states.get("sensor.home_or_away").attributes
     assert attributes["ble_signal"] == -60
     assert attributes["doors"] == {"front": "closed"}
