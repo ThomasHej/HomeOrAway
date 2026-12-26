@@ -4,7 +4,7 @@
       "user": {
         "title": "Home Or Away",
         "data": {
-          "door_sensor": "Front door sensor (on = open)",
+          "door_sensor": "Door sensor(s): any of them opening counts",
           "lock": "Lock",
           "beacon_uuid": "Phone's BLE Transmitter UUID",
           "phone_tracker": "Phone location (Companion app device tracker)",
@@ -18,12 +18,17 @@
           "dry_run": "Dry run: notify only, never unlock",
           "control_transmitter": "Turn BLE Transmitter off while outside the zone"
         }
+      },
+      "check": {
+        "title": "Device check",
+        "description": "{report}\n\nSubmit to save. Battery sensors only report when something happens, so an old time can be normal. Open the door and start again to test one."
       }
     },
     "error": {
       "invalid_uuid": "Not a valid UUID",
       "notify_required": "Needed to control the transmitter",
-      "timeout_too_long": "Must be shorter than the leaving time"
+      "timeout_too_long": "Must be shorter than the leaving time",
+      "no_sensor": "Choose at least one sensor"
     },
     "abort": {
       "single_instance_allowed": "Already set up"
@@ -34,7 +39,7 @@
       "init": {
         "title": "Home Or Away",
         "data": {
-          "door_sensor": "Front door sensor (on = open)",
+          "door_sensor": "Door sensor(s): any of them opening counts",
           "lock": "Lock",
           "beacon_uuid": "Phone's BLE Transmitter UUID",
           "phone_tracker": "Phone location (Companion app device tracker)",
@@ -48,12 +53,17 @@
           "dry_run": "Dry run: notify only, never unlock",
           "control_transmitter": "Turn BLE Transmitter off while outside the zone"
         }
+      },
+      "check": {
+        "title": "Device check",
+        "description": "{report}\n\nSubmit to save. Battery sensors only report when something happens, so an old time can be normal. Open the door and start again to test one."
       }
     },
     "error": {
       "invalid_uuid": "Not a valid UUID",
       "notify_required": "Needed to control the transmitter",
-      "timeout_too_long": "Must be shorter than the leaving time"
+      "timeout_too_long": "Must be shorter than the leaving time",
+      "no_sensor": "Choose at least one sensor"
     }
   },
   "entity": {

@@ -19,6 +19,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .beacon import APPLE_ID, is_beacon, last_heard
 from .const import (
     CONF_BEACON,
     CONF_BLE_TIMEOUT,
@@ -40,7 +41,6 @@ from .machine import AWAY, HOME, Machine
 
 _LOGGER = logging.getLogger(__name__)
 
-APPLE_ID = 0x004C
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 
 
@@ -50,6 +50,7 @@ class Controller:
         # The options form omits cleared optional fields, so it replaces the data.
         self.conf = {**DEFAULTS, **(entry.options or entry.data)}
         self._beacon = UUID(self.conf[CONF_BEACON]).bytes
+        self._doors: list[str] = self.conf[CONF_DOOR]
         self._store: Store[dict] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
         self._unsubs: list = []
         self.machine: Machine
@@ -71,7 +72,7 @@ class Controller:
 
         self._unsubs.append(
             async_track_state_change_event(
-                self.hass, [self.conf[CONF_DOOR]], self._door_changed
+                self.hass, self._doors, self._door_changed
             )
         )
         watched = [
@@ -105,19 +106,10 @@ class Controller:
         # Never leave the phone silent with nothing left to wake it.
         self._set_transmitter(True)
 
-    def _is_beacon(self, info: bluetooth.BluetoothServiceInfoBleak) -> bool:
-        data = info.manufacturer_data.get(APPLE_ID)
-        return bool(data) and data[:2] == b"\x02\x15" and data[2:18] == self._beacon
-
     def _read_ble(self, now: float) -> None:
         # HA does not call back for repeated identical advertisements, so
         # presence comes from the time each one was last heard.
-        newest = None
-        for info in bluetooth.async_discovered_service_info(
-            self.hass, connectable=False
-        ):
-            if self._is_beacon(info) and (newest is None or info.time > newest.time):
-                newest = info
+        newest = last_heard(self.hass, self.conf[CONF_BEACON])
         timeout = self.conf[CONF_BLE_TIMEOUT]
         self.ble_present = newest is not None and now - newest.time < timeout
         self.rssi = newest.rssi if self.ble_present else None
@@ -164,7 +156,7 @@ class Controller:
         info: bluetooth.BluetoothServiceInfoBleak,
         change: bluetooth.BluetoothChange,
     ) -> None:
-        if self._is_beacon(info):
+        if is_beacon(info, self._beacon):
             self._evaluate()
 
     @callback

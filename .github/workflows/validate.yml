@@ -32,3 +32,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python -m unittest discover tests
+
+  setup-form:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install pytest-homeassistant-custom-component
+      # Requirements of the Bluetooth and zone integrations.
+      - run: |
+          python - <<'PY' > requirements.txt
+          import json, pathlib, homeassistant
+          base = pathlib.Path(homeassistant.__file__).parent / "components"
+          for name in ("bluetooth", "bluetooth_adapters", "usb"):
+              print(*json.loads((base / name / "manifest.json").read_text()).get("requirements", []), sep="\n")
+          PY
+          pip install -r requirements.txt
+      - run: pytest tests_ha -o asyncio_mode=auto

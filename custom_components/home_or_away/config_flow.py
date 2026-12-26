@@ -33,6 +33,7 @@ from .const import (
     DEFAULTS,
     DOMAIN,
 )
+from .status import report
 
 
 def _entity(domain: str | list[str]) -> selector.EntitySelector:
@@ -55,7 +56,13 @@ def _number(low: int, high: int, unit: str) -> vol.All:
 
 SCHEMA = vol.Schema(
     {
-        vol.Required(CONF_DOOR): _entity("binary_sensor"),
+        vol.Required(CONF_DOOR): selector.EntitySelector(
+            selector.EntitySelectorConfig(
+                domain="binary_sensor",
+                device_class=["door", "window", "opening", "garage_door"],
+                multiple=True,
+            )
+        ),
         vol.Required(CONF_LOCK): _entity("lock"),
         vol.Required(CONF_BEACON): str,
         vol.Required(CONF_TRACKER): _entity("device_tracker"),
@@ -74,6 +81,8 @@ SCHEMA = vol.Schema(
 
 def _errors(user_input: dict[str, Any]) -> dict[str, str]:
     errors = {}
+    if not user_input[CONF_DOOR]:
+        errors[CONF_DOOR] = "no_sensor"
     try:
         UUID(user_input[CONF_BEACON])
     except ValueError:
@@ -87,19 +96,33 @@ def _errors(user_input: dict[str, Any]) -> dict[str, str]:
 
 class HomeOrAwayConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+    _data: dict[str, Any]
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None and not (errors := _errors(user_input)):
-            return self.async_create_entry(title="Home Or Away", data=user_input)
+            self._data = user_input
+            return await self.async_step_check()
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
                 SCHEMA, user_input or DEFAULTS
             ),
             errors=errors,
+        )
+
+    async def async_step_check(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show what is active. Submitting saves, whatever the result."""
+        if user_input is not None:
+            return self.async_create_entry(title="Home Or Away", data=self._data)
+        return self.async_show_form(
+            step_id="check",
+            data_schema=vol.Schema({}),
+            description_placeholders={"report": report(self.hass, self._data)},
         )
 
     @staticmethod
@@ -109,15 +132,29 @@ class HomeOrAwayConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class HomeOrAwayOptionsFlow(OptionsFlow):
+    _data: dict[str, Any]
+
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None and not (errors := _errors(user_input)):
-            return self.async_create_entry(data=user_input)
+            self._data = user_input
+            return await self.async_step_check()
         current = user_input or self.config_entry.options or self.config_entry.data
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(SCHEMA, current),
             errors=errors,
+        )
+
+    async def async_step_check(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(data=self._data)
+        return self.async_show_form(
+            step_id="check",
+            data_schema=vol.Schema({}),
+            description_placeholders={"report": report(self.hass, self._data)},
         )

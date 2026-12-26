@@ -3,7 +3,7 @@
 Home Assistant integration that unlocks the front door when your Android phone
 comes back, without relying on a GPS geofence to detect vertical movement.
 
-Status: 0.1.0, not yet tried against real hardware. Keep **dry run** on at first.
+Status: 0.2.0, not yet tried against real hardware. Keep **dry run** on at first.
 
 ## How it works
 
@@ -25,7 +25,10 @@ The state is shown in `sensor.home_or_away`.
 - At least one Bluetooth receiver HA can use, for example a Shelly Gen2 or
   newer with the Bluetooth scanner set to *Active* in the Shelly integration.
 - The Home Assistant Companion app on Android.
-- A door contact sensor and a lock entity.
+- One or more door contact sensors and a lock entity.
+
+Before saving, setup lists the chosen devices, the number of Bluetooth
+receivers and whether the phone is heard, so you can see what is active.
 
 ## Phone
 
@@ -78,6 +81,9 @@ If it unlocks too early, raise the weakest signal that unlocks, for example to
 ## Tests
 
 `python -m unittest discover tests`
+
+The setup form tests in `tests_ha` need Linux:
+`pip install pytest-homeassistant-custom-component`, then `pytest tests_ha`.
 
 ## License
 
