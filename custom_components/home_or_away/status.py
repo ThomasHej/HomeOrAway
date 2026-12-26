@@ -10,7 +10,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from .beacon import last_heard
+from .beacon import last_heard, transmitters
 from .const import CONF_BEACON, CONF_DOOR, CONF_LOCK, CONF_TRACKER, CONF_WIFI
 
 OK = "✅"
@@ -43,13 +43,21 @@ def _entity(hass: HomeAssistant, entity_id: str) -> str:
 
 def report(hass: HomeAssistant, conf: dict[str, Any]) -> str:
     """Return a Markdown list with one line per device."""
-    entities = [*conf[CONF_DOOR], conf[CONF_LOCK], conf[CONF_TRACKER]]
-    if wifi := conf.get(CONF_WIFI):
-        entities.append(wifi)
+    entities = [*conf[CONF_DOOR], conf[CONF_LOCK]]
+    entities += [e for key in (CONF_TRACKER, CONF_WIFI) if (e := conf.get(key))]
     lines = [_entity(hass, entity_id) for entity_id in entities]
 
     count = bluetooth.async_scanner_count(hass, connectable=False)
     lines.append(f"{OK if count else PROBLEM} Bluetooth receivers: {count}")
+
+    if phone := transmitters(hass).get(conf[CONF_BEACON].lower()):
+        mode = phone.attributes.get("Advertise mode")
+        ok = phone.state == "Transmitting" and mode == "lowLatency"
+        hint = "" if mode == "lowLatency" else ", set it to low latency"
+        lines.append(
+            f"{OK if ok else PROBLEM} {phone.name}: {phone.state}"
+            f" (advertise mode {mode}{hint})"
+        )
 
     if info := last_heard(hass, conf[CONF_BEACON]):
         age = time.monotonic() - info.time

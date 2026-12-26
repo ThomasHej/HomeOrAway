@@ -3,7 +3,7 @@
 Home Assistant integration that unlocks the front door when your Android phone
 comes back, without relying on a GPS geofence to detect vertical movement.
 
-Status: 0.2.0, not yet tried against real hardware. Keep **dry run** on at first.
+Status: 0.3.0, not yet tried against real hardware. Keep **dry run** on at first.
 
 ## How it works
 
@@ -33,7 +33,8 @@ receivers and whether the phone is heard, so you can see what is active.
 ## Phone
 
 1. *Settings → Companion app → Manage sensors → BLE Transmitter*: turn it on,
-   set advertise mode to *low latency*, and copy the **UUID**.
+   and set advertise mode to *low latency*. Setup then lists the phone by name,
+   so there is no UUID to copy.
 2. Set the Home Assistant app's battery use to *Unrestricted*.
 3. Allow location access all the time.
 
@@ -48,6 +49,9 @@ With HACS:
 
 Without HACS, copy `custom_components/home_or_away` into your HA
 `config/custom_components` folder, restart, and do step 3.
+
+Phone location and zone are optional and not needed to unlock. Without them
+the state never goes from *Away, nearby* to *Away*.
 
 The geofence is an ordinary zone: create one under *Settings → Areas, labels &
 zones → Zones* and set its radius there. About 100 m is the smallest radius to

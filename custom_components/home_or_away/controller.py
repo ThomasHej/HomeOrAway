@@ -76,11 +76,14 @@ class Controller:
             )
         )
         watched = [
-            e for e in (self.conf.get(CONF_WIFI), self.conf[CONF_TRACKER]) if e
+            e for e in (self.conf.get(CONF_WIFI), self.conf.get(CONF_TRACKER)) if e
         ]
-        self._unsubs.append(
-            async_track_state_change_event(self.hass, watched, self._input_changed)
-        )
+        if watched:
+            self._unsubs.append(
+                async_track_state_change_event(
+                    self.hass, watched, self._input_changed
+                )
+            )
         self._unsubs.append(
             bluetooth.async_register_callback(
                 self.hass,
@@ -124,8 +127,12 @@ class Controller:
         return state.state in ("home", "on")
 
     def _read_inside(self) -> bool | None:
-        tracker = self.hass.states.get(self.conf[CONF_TRACKER])
-        zone = self.hass.states.get(self.conf[CONF_ZONE])
+        if not (tracker_id := self.conf.get(CONF_TRACKER)):
+            return None
+        if not (zone_id := self.conf.get(CONF_ZONE)):
+            return None
+        tracker = self.hass.states.get(tracker_id)
+        zone = self.hass.states.get(zone_id)
         if tracker is None or zone is None:
             return None
         latitude = tracker.attributes.get("latitude")

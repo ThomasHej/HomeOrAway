@@ -13,9 +13,10 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     OptionsFlow,
 )
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
 
+from .beacon import transmitters
 from .const import (
     CONF_BEACON,
     CONF_BLE_TIMEOUT,
@@ -54,29 +55,50 @@ def _number(low: int, high: int, unit: str) -> vol.All:
     )
 
 
-SCHEMA = vol.Schema(
-    {
-        vol.Required(CONF_DOOR): selector.EntitySelector(
-            selector.EntitySelectorConfig(
-                domain="binary_sensor",
-                device_class=["door", "window", "opening", "garage_door"],
-                multiple=True,
-            )
-        ),
-        vol.Required(CONF_LOCK): _entity("lock"),
-        vol.Required(CONF_BEACON): str,
-        vol.Required(CONF_TRACKER): _entity("device_tracker"),
-        vol.Required(CONF_ZONE): _entity("zone"),
-        vol.Optional(CONF_WIFI): _entity(["sensor", "binary_sensor", "device_tracker"]),
-        vol.Optional(CONF_SSID): str,
-        vol.Optional(CONF_NOTIFY): str,
-        vol.Required(CONF_WINDOW): _number(60, 900, "s"),
-        vol.Required(CONF_BLE_TIMEOUT): _number(15, 300, "s"),
-        vol.Required(CONF_MIN_RSSI): _number(-100, -30, "dBm"),
-        vol.Required(CONF_DRY_RUN): bool,
-        vol.Required(CONF_TRANSMITTER): bool,
-    }
-)
+def _phone(hass: HomeAssistant) -> selector.SelectSelector:
+    """List the phones that have the BLE Transmitter on; a UUID can be typed."""
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=[
+                selector.SelectOptionDict(value=uuid, label=state.name)
+                for uuid, state in transmitters(hass).items()
+            ],
+            custom_value=True,
+            mode=selector.SelectSelectorMode.DROPDOWN,
+        )
+    )
+
+
+def _schema(hass: HomeAssistant) -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required(CONF_DOOR): selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    domain="binary_sensor",
+                    device_class=["door", "window", "opening", "garage_door"],
+                    multiple=True,
+                )
+            ),
+            vol.Required(CONF_LOCK): _entity("lock"),
+            vol.Required(CONF_BEACON): _phone(hass),
+            vol.Optional(CONF_TRACKER): _entity("device_tracker"),
+            vol.Optional(CONF_ZONE): _entity("zone"),
+            vol.Optional(CONF_WIFI): _entity(["sensor", "binary_sensor", "device_tracker"]),
+            vol.Optional(CONF_SSID): str,
+            vol.Optional(CONF_NOTIFY): str,
+            vol.Required(CONF_WINDOW): _number(60, 900, "s"),
+            vol.Required(CONF_BLE_TIMEOUT): _number(15, 300, "s"),
+            vol.Required(CONF_MIN_RSSI): _number(-100, -30, "dBm"),
+            vol.Required(CONF_DRY_RUN): bool,
+            vol.Required(CONF_TRANSMITTER): bool,
+        }
+    )
+    
+
+def _suggested(hass: HomeAssistant) -> dict[str, Any]:
+    """Defaults, with the phone filled in when there is only one."""
+    phones = list(transmitters(hass))
+    return {**DEFAULTS, **({CONF_BEACON: phones[0]} if len(phones) == 1 else {})}
 
 
 def _errors(user_input: dict[str, Any]) -> dict[str, str]:
@@ -87,6 +109,10 @@ def _errors(user_input: dict[str, Any]) -> dict[str, str]:
         UUID(user_input[CONF_BEACON])
     except ValueError:
         errors[CONF_BEACON] = "invalid_uuid"
+    if user_input[CONF_TRANSMITTER] and not (
+        user_input.get(CONF_TRACKER) and user_input.get(CONF_ZONE)
+    ):
+        errors[CONF_TRANSMITTER] = "location_required"
     if user_input[CONF_TRANSMITTER] and not user_input.get(CONF_NOTIFY):
         errors[CONF_NOTIFY] = "notify_required"
     if user_input[CONF_BLE_TIMEOUT] >= user_input[CONF_WINDOW]:
@@ -108,7 +134,7 @@ class HomeOrAwayConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
-                SCHEMA, user_input or DEFAULTS
+                _schema(self.hass), user_input or _suggested(self.hass)
             ),
             errors=errors,
         )
@@ -144,7 +170,7 @@ class HomeOrAwayOptionsFlow(OptionsFlow):
         current = user_input or self.config_entry.options or self.config_entry.data
         return self.async_show_form(
             step_id="init",
-            data_schema=self.add_suggested_values_to_schema(SCHEMA, current),
+            data_schema=self.add_suggested_values_to_schema(_schema(self.hass), current),
             errors=errors,
         )
 

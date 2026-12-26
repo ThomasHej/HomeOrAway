@@ -5,7 +5,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from homeassistant.components import bluetooth
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 
 APPLE_ID = 0x004C
 
@@ -31,3 +31,19 @@ def last_heard(
         key=lambda info: info.time,
         default=None,
     )
+
+
+def transmitters(hass: HomeAssistant) -> dict[str, State]:
+    """Return the Companion app BLE Transmitter sensors, by beacon UUID."""
+    found = {}
+    for state in hass.states.async_all("sensor"):
+        if "Transmitting power" not in state.attributes:
+            continue
+        # The id attribute is "<uuid>_<major>_<minor>".
+        uuid = str(state.attributes.get("id", "")).split("_")[0].lower()
+        try:
+            UUID(uuid)
+        except ValueError:
+            continue
+        found[uuid] = state
+    return found

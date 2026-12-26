@@ -67,3 +67,34 @@ async def test_needs_a_sensor(hass):
         result["flow_id"], {**INPUT, "door_sensor": []}
     )
     assert result["errors"] == {"door_sensor": "no_sensor"}
+
+
+async def test_lists_phone_and_needs_no_location(hass):
+    uuid = INPUT["beacon_uuid"]
+    hass.states.async_set(
+        "sensor.phone_ble_transmitter",
+        "Transmitting",
+        {
+            "id": f"{uuid}_100_1",
+            "Transmitting power": "high",
+            "Advertise mode": "lowPower",
+        },
+    )
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    fields = {str(key): value for key, value in result["data_schema"].schema.items()}
+    assert [o["value"] for o in fields["beacon_uuid"].config["options"]] == [uuid]
+
+    data = {k: v for k, v in INPUT.items() if k not in ("phone_tracker", "zone")}
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**data, "control_transmitter": True}
+    )
+    assert result["errors"]["control_transmitter"] == "location_required"
+
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], data)
+    assert "set it to low latency" in result["description_placeholders"]["report"]
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.home_or_away").state == "home"
+    assert await hass.config_entries.async_unload(result["result"].entry_id)

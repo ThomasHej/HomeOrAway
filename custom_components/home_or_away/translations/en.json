@@ -6,9 +6,9 @@
         "data": {
           "door_sensor": "Door sensor(s): any of them opening counts",
           "lock": "Lock",
-          "beacon_uuid": "Phone's BLE Transmitter UUID",
-          "phone_tracker": "Phone location (Companion app device tracker)",
-          "zone": "Geofence zone",
+          "beacon_uuid": "Phone",
+          "phone_tracker": "Phone location (optional)",
+          "zone": "Geofence zone (optional)",
           "wifi_entity": "Wi-Fi entity (optional)",
           "ssid": "Home Wi-Fi name (only if the Wi-Fi entity is the phone's SSID sensor)",
           "notify_service": "Phone notify service, e.g. mobile_app_my_phone (optional)",
@@ -17,6 +17,11 @@
           "min_rssi": "Weakest signal that unlocks (-100 = any)",
           "dry_run": "Dry run: notify only, never unlock",
           "control_transmitter": "Turn BLE Transmitter off while outside the zone"
+        },
+        "data_description": {
+          "beacon_uuid": "Pick your phone. Not listed? In the Home Assistant app: Settings, Companion app, Manage sensors, BLE Transmitter. Turn it on, wait a minute and open this form again. You can also type the UUID.",
+          "phone_tracker": "Not needed to unlock. It only separates Away from Away, nearby, and is required to turn the transmitter off while away.",
+          "zone": "Used together with the phone location."
         }
       },
       "check": {
@@ -25,10 +30,11 @@
       }
     },
     "error": {
-      "invalid_uuid": "Not a valid UUID",
+      "invalid_uuid": "Pick a phone from the list, or type its UUID",
       "notify_required": "Needed to control the transmitter",
       "timeout_too_long": "Must be shorter than the leaving time",
-      "no_sensor": "Choose at least one sensor"
+      "no_sensor": "Choose at least one sensor",
+      "location_required": "Needs phone location and a zone"
     },
     "abort": {
       "single_instance_allowed": "Already set up"
@@ -41,9 +47,9 @@
         "data": {
           "door_sensor": "Door sensor(s): any of them opening counts",
           "lock": "Lock",
-          "beacon_uuid": "Phone's BLE Transmitter UUID",
-          "phone_tracker": "Phone location (Companion app device tracker)",
-          "zone": "Geofence zone",
+          "beacon_uuid": "Phone",
+          "phone_tracker": "Phone location (optional)",
+          "zone": "Geofence zone (optional)",
           "wifi_entity": "Wi-Fi entity (optional)",
           "ssid": "Home Wi-Fi name (only if the Wi-Fi entity is the phone's SSID sensor)",
           "notify_service": "Phone notify service, e.g. mobile_app_my_phone (optional)",
@@ -52,6 +58,11 @@
           "min_rssi": "Weakest signal that unlocks (-100 = any)",
           "dry_run": "Dry run: notify only, never unlock",
           "control_transmitter": "Turn BLE Transmitter off while outside the zone"
+        },
+        "data_description": {
+          "beacon_uuid": "Pick your phone. Not listed? In the Home Assistant app: Settings, Companion app, Manage sensors, BLE Transmitter. Turn it on, wait a minute and open this form again. You can also type the UUID.",
+          "phone_tracker": "Not needed to unlock. It only separates Away from Away, nearby, and is required to turn the transmitter off while away.",
+          "zone": "Used together with the phone location."
         }
       },
       "check": {
@@ -60,10 +71,11 @@
       }
     },
     "error": {
-      "invalid_uuid": "Not a valid UUID",
+      "invalid_uuid": "Pick a phone from the list, or type its UUID",
       "notify_required": "Needed to control the transmitter",
       "timeout_too_long": "Must be shorter than the leaving time",
-      "no_sensor": "Choose at least one sensor"
+      "no_sensor": "Choose at least one sensor",
+      "location_required": "Needs phone location and a zone"
     }
   },
   "entity": {
