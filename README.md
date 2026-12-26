@@ -83,7 +83,7 @@ If it unlocks too early, raise the weakest signal that unlocks, for example to
 `python -m unittest discover tests`
 
 The setup form tests in `tests_ha` need Linux:
-`pip install pytest-homeassistant-custom-component`, then `pytest tests_ha`.
+`pip install pytest-homeassistant-custom-component`, then `python -m pytest tests_ha`.
 
 ## License
 

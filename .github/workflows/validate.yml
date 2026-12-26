@@ -52,4 +52,4 @@ jobs:
               print(*json.loads((base / name / "manifest.json").read_text()).get("requirements", []), sep="\n")
           PY
           pip install -r requirements.txt
-      - run: pytest tests_ha -o asyncio_mode=auto
+      - run: python -m pytest tests_ha -o asyncio_mode=auto
