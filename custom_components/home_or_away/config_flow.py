@@ -28,6 +28,7 @@ from .const import (
     CONF_SSID,
     CONF_TRACKER,
     CONF_TRANSMITTER,
+    CONF_VERBOSE,
     CONF_WIFI,
     CONF_WINDOW,
     CONF_ZONE,
@@ -79,7 +80,7 @@ def _schema(hass: HomeAssistant) -> vol.Schema:
                     multiple=True,
                 )
             ),
-            vol.Required(CONF_LOCK): _entity("lock"),
+            vol.Optional(CONF_LOCK): _entity("lock"),
             vol.Required(CONF_BEACON): _phone(hass),
             vol.Optional(CONF_TRACKER): _entity("device_tracker"),
             vol.Optional(CONF_ZONE): _entity("zone"),
@@ -91,6 +92,7 @@ def _schema(hass: HomeAssistant) -> vol.Schema:
             vol.Required(CONF_MIN_RSSI): _number(-100, -30, "dBm"),
             vol.Required(CONF_DRY_RUN): bool,
             vol.Required(CONF_TRANSMITTER): bool,
+            vol.Required(CONF_VERBOSE, default=False): bool,
         }
     )
 

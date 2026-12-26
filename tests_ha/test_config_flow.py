@@ -1,9 +1,15 @@
 """The setup form, run inside a real Home Assistant."""
 
+import logging
+from pathlib import Path
+import time
+from types import SimpleNamespace
+
 import pytest
 
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.template import Template
 
 DOMAIN = "home_or_away"
 
@@ -98,3 +104,50 @@ async def test_lists_phone_and_needs_no_location(hass):
     await hass.async_block_till_done()
     assert hass.states.get("sensor.home_or_away").state == "home"
     assert await hass.config_entries.async_unload(result["result"].entry_id)
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+async def test_return_without_lock(hass, monkeypatch, caplog, dry_run):
+    """The unlock event, the log and the diagnostics card."""
+    hass.states.async_set("binary_sensor.front", "off", {"device_class": "door"})
+    events = []
+    hass.bus.async_listen("home_or_away_unlock", events.append)
+    data = {
+        **{k: v for k, v in INPUT.items() if k != "lock"},
+        "door_sensor": ["binary_sensor.front"],
+        "dry_run": dry_run,
+        "verbose": True,
+    }
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], data)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    await hass.async_block_till_done()
+    entry = result["result"]
+    controller = entry.runtime_data
+
+    heard = SimpleNamespace(time=time.monotonic(), rssi=-60, source="shelly")
+    monkeypatch.setattr(
+        "custom_components.home_or_away.controller.last_heard", lambda *_: heard
+    )
+    controller.machine.state = "away"
+    controller._evaluate()
+    await hass.async_block_till_done()
+
+    assert len(events) == (0 if dry_run else 1)
+    assert ("Dry run, not unlocking" if dry_run else "Unlocking") in caplog.text
+    attributes = hass.states.get("sensor.home_or_away").attributes
+    assert attributes["ble_signal"] == -60
+    assert attributes["doors"] == {"front": "closed"}
+    assert attributes["lock_state"] is None
+
+    readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+    card = readme.split("content: |\n")[1].split("\n```")[0]
+    card = "\n".join(line[2:] for line in card.split("\n"))
+    rendered = Template(card, hass).async_render()
+    assert "| Door: front | closed |" in rendered
+    assert "| Signal (unlocks from) | -60 dBm (-100) |" in rendered
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    logging.getLogger("custom_components.home_or_away.controller").setLevel(0)

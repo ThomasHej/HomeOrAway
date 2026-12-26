@@ -19,7 +19,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .beacon import APPLE_ID, is_beacon, last_heard
+from .beacon import APPLE_ID, is_beacon, last_heard, transmitters
 from .const import (
     CONF_BEACON,
     CONF_BLE_TIMEOUT,
@@ -31,13 +31,15 @@ from .const import (
     CONF_SSID,
     CONF_TRACKER,
     CONF_TRANSMITTER,
+    CONF_VERBOSE,
     CONF_WIFI,
     CONF_WINDOW,
     CONF_ZONE,
     DEFAULTS,
     DOMAIN,
+    EVENT_UNLOCK,
 )
-from .machine import AWAY, HOME, Machine
+from .machine import AWAY, HOME, LEAVING, Machine
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -61,8 +63,16 @@ class Controller:
         self.last_unlock: str | None = None
         self._grace_until = 0.0
         self._published: tuple | None = None
+        self._shown: dict | None = None
+        self._heard: bluetooth.BluetoothServiceInfoBleak | None = None
+        self._logged: dict = {}
+        self._next_signal_log = 0.0
+        self.last_door: str | None = None
+        self.last_door_result: str | None = None
 
     async def async_start(self) -> None:
+        # HA only records warnings by default, so verbose mode lowers our level.
+        _LOGGER.setLevel(logging.DEBUG if self.conf[CONF_VERBOSE] else logging.NOTSET)
         saved = await self._store.async_load() or {}
         now = time.monotonic()
         self.machine = Machine(self.conf[CONF_WINDOW], saved.get("state", HOME), now)
@@ -101,6 +111,11 @@ class Controller:
         )
         if self.machine.state != AWAY:
             self._set_transmitter(True)
+        _LOGGER.debug(
+            "Started in state %s, dry run %s",
+            self.machine.state,
+            self.conf[CONF_DRY_RUN],
+        )
 
     @callback
     def async_stop(self) -> None:
@@ -112,7 +127,7 @@ class Controller:
     def _read_ble(self, now: float) -> None:
         # HA does not call back for repeated identical advertisements, so
         # presence comes from the time each one was last heard.
-        newest = last_heard(self.hass, self.conf[CONF_BEACON])
+        newest = self._heard = last_heard(self.hass, self.conf[CONF_BEACON])
         timeout = self.conf[CONF_BLE_TIMEOUT]
         self.ble_present = newest is not None and now - newest.time < timeout
         self.rssi = newest.rssi if self.ble_present else None
@@ -151,6 +166,16 @@ class Controller:
         now = time.monotonic()
         self._read_ble(now)
         self.machine.door_opened(now, self.ble_present)
+        self.last_door = dt_util.utcnow().isoformat()
+        if self.machine.state == LEAVING:
+            self.last_door_result = "leaving timer started"
+        elif not self.ble_present:
+            self.last_door_result = "ignored, phone not heard"
+        else:
+            self.last_door_result = "ignored, already away"
+        _LOGGER.debug(
+            "Door %s opened: %s", event.data["entity_id"], self.last_door_result
+        )
         self._evaluate()
 
     @callback
@@ -186,6 +211,7 @@ class Controller:
             inside=self.inside,
         )
         after = self.machine.state
+        self._log_changes(now)
         if unlock:
             self.last_unlock = dt_util.utcnow().isoformat()
             self.hass.async_create_task(self._async_unlock(self.rssi))
@@ -206,18 +232,93 @@ class Controller:
                 },
                 1,
             )
+
+        shown = self.diagnostics(now)
+        if shown != self._shown:
+            self._shown = shown
             async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+
+    def _receiver(self) -> str | None:
+        if self._heard is None:
+            return None
+        source = self._heard.source
+        scanner = bluetooth.async_scanner_by_source(self.hass, source)
+        return scanner.name if scanner else source
+
+    def _describe(self, entity_id: str) -> tuple[str, str]:
+        if (state := self.hass.states.get(entity_id)) is None:
+            return entity_id, "not found"
+        value = state.state
+        if state.domain == "binary_sensor":
+            value = {"on": "open", "off": "closed"}.get(value, value)
+        return state.name, value
+
+    def diagnostics(self, now: float) -> dict:
+        """Everything the decision depends on, for the sensor's attributes.
+
+        Ages are in steps of 5 s to limit how often the sensor is written.
+        """
+        silent = None
+        if self._heard is not None and self.ble_present:
+            silent = int((now - self._heard.time) // 5 * 5)
+        remaining = self.machine.remaining(now)
+        lock = self.conf.get(CONF_LOCK)
+        phone = transmitters(self.hass).get(self.conf[CONF_BEACON].lower())
+        return {
+            "ble_heard": self.ble_present,
+            "ble_signal": self.rssi,
+            "ble_min_signal": self.conf[CONF_MIN_RSSI],
+            "ble_silent_seconds": silent,
+            "ble_timeout_seconds": self.conf[CONF_BLE_TIMEOUT],
+            "ble_receiver": self._receiver() if self.ble_present else None,
+            "bluetooth_receivers": bluetooth.async_scanner_count(
+                self.hass, connectable=False
+            ),
+            "phone_transmitter": phone.state if phone else None,
+            "doors": dict(self._describe(door) for door in self._doors),
+            "lock_state": self._describe(lock)[1] if lock else None,
+            "wifi_connected": self.wifi if self.conf.get(CONF_WIFI) else None,
+            "inside_zone": self.inside,
+            "leaving_seconds_left": (
+                None if remaining is None else int(remaining // 5 * 5)
+            ),
+            "last_door_opened": self.last_door,
+            "last_door_result": self.last_door_result,
+            "last_unlock": self.last_unlock,
+            "dry_run": self.conf[CONF_DRY_RUN],
+        }
+
+    def _log_changes(self, now: float) -> None:
+        if not _LOGGER.isEnabledFor(logging.DEBUG):
+            return
+        values = {
+            "state": self.machine.state,
+            "phone heard": self.ble_present,
+            "wifi": self.wifi,
+            "inside zone": self.inside,
+        }
+        for name, value in values.items():
+            if self._logged.get(name) != value:
+                _LOGGER.debug("%s: %s -> %s", name, self._logged.get(name), value)
+        self._logged = values
+        if self.ble_present and now >= self._next_signal_log:
+            self._next_signal_log = now + 10
+            _LOGGER.debug("Signal %s dBm from %s", self.rssi, self._receiver())
 
     async def _async_unlock(self, rssi: int) -> None:
         if self.conf[CONF_DRY_RUN]:
+            _LOGGER.debug("Dry run, not unlocking (signal %s dBm)", rssi)
             await self._async_notify(f"Dry run: would unlock now (signal {rssi} dBm)")
+            return
+        _LOGGER.debug("Unlocking (signal %s dBm)", rssi)
+        # For your own automations. Not sent during dry run.
+        self.hass.bus.async_fire(EVENT_UNLOCK, {"rssi": rssi})
+        if not (lock := self.conf.get(CONF_LOCK)):
+            await self._async_notify("Phone is back: unlock event sent")
             return
         try:
             await self.hass.services.async_call(
-                "lock",
-                "unlock",
-                {"entity_id": self.conf[CONF_LOCK]},
-                blocking=True,
+                "lock", "unlock", {"entity_id": lock}, blocking=True
             )
         except Exception:  # the user must hear about any failure
             _LOGGER.exception("Unlocking failed")

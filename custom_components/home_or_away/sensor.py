@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -27,6 +29,10 @@ class StateSensor(SensorEntity):
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = STATES
     _attr_translation_key = "state"
+    # Live values that would only fill the database.
+    _unrecorded_attributes = frozenset(
+        {"ble_signal", "ble_silent_seconds", "leaving_seconds_left", "doors"}
+    )
     _attr_icon = "mdi:home-account"
 
     def __init__(self, controller: Controller, entry_id: str) -> None:
@@ -40,14 +46,7 @@ class StateSensor(SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict:
-        c = self._controller
-        return {
-            "ble_heard": c.ble_present,
-            "ble_signal": c.rssi,
-            "wifi_connected": c.wifi,
-            "inside_zone": c.inside,
-            "last_unlock": c.last_unlock,
-        }
+        return self._controller.diagnostics(time.monotonic())
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(

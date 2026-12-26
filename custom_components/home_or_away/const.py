@@ -15,6 +15,9 @@ CONF_BLE_TIMEOUT = "ble_timeout"
 CONF_MIN_RSSI = "min_rssi"
 CONF_DRY_RUN = "dry_run"
 CONF_TRANSMITTER = "control_transmitter"
+CONF_VERBOSE = "verbose"
+
+EVENT_UNLOCK = f"{DOMAIN}_unlock"
 
 DEFAULTS = {
     CONF_WINDOW: 180,
@@ -22,4 +25,5 @@ DEFAULTS = {
     CONF_MIN_RSSI: -100,
     CONF_DRY_RUN: True,
     CONF_TRANSMITTER: False,
+    CONF_VERBOSE: False,
 }

@@ -43,8 +43,8 @@ def _entity(hass: HomeAssistant, entity_id: str) -> str:
 
 def report(hass: HomeAssistant, conf: dict[str, Any]) -> str:
     """Return a Markdown list with one line per device."""
-    entities = [*conf[CONF_DOOR], conf[CONF_LOCK]]
-    entities += [e for key in (CONF_TRACKER, CONF_WIFI) if (e := conf.get(key))]
+    entities = [*conf[CONF_DOOR]]
+    entities += [e for key in (CONF_LOCK, CONF_TRACKER, CONF_WIFI) if (e := conf.get(key))]
     lines = [_entity(hass, entity_id) for entity_id in entities]
 
     count = bluetooth.async_scanner_count(hass, connectable=False)

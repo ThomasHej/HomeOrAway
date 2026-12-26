@@ -23,6 +23,12 @@ class Machine:
         self._deadline = now + window if self.state == LEAVING else None
         self._wifi_since: float | None = None
 
+    def remaining(self, now: float) -> float | None:
+        """Seconds left of the leaving window, or None when not leaving."""
+        if self.state != LEAVING:
+            return None
+        return max(0.0, self._deadline - now)
+
     def door_opened(self, now: float, ble_present: bool) -> None:
         """Start watching for the phone to disappear.
 
