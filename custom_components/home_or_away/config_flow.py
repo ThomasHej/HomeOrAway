@@ -58,21 +58,32 @@ def _number(low: int, high: int, unit: str) -> vol.All:
     )
 
 
-def _phone(hass: HomeAssistant) -> selector.SelectSelector:
-    """List the phones that have the BLE Transmitter on; a UUID can be typed."""
+def _phone(hass: HomeAssistant, current: str | None) -> selector.Selector | type:
+    """List phones by name and UUID, or ask for the UUID when none are found."""
+    phones = {
+        uuid: f"{state.name} ({uuid})" for uuid, state in transmitters(hass).items()
+    }
+    if not phones:
+        return str
+    # Keep a saved phone selectable while its transmitter is off.
+    if current:
+        phones.setdefault(current, current)
     return selector.SelectSelector(
         selector.SelectSelectorConfig(
             options=[
-                selector.SelectOptionDict(value=uuid, label=f"{state.name} ({uuid})")
-                for uuid, state in transmitters(hass).items()
+                selector.SelectOptionDict(value=value, label=label)
+                for value, label in phones.items()
             ],
-            custom_value=True,
+            # With custom values HA shows the bare UUID instead of the label.
+            custom_value=False,
             mode=selector.SelectSelectorMode.DROPDOWN,
         )
     )
 
 
-def _schema(hass: HomeAssistant, networks: list[str]) -> vol.Schema:
+def _schema(
+    hass: HomeAssistant, networks: list[str], phone: str | None
+) -> vol.Schema:
     return vol.Schema(
         {
             vol.Required(CONF_DOOR): selector.EntitySelector(
@@ -84,7 +95,7 @@ def _schema(hass: HomeAssistant, networks: list[str]) -> vol.Schema:
             ),
             vol.Optional(CONF_LOCK): _entity("lock"),
             vol.Required(CONF_UNLOCK, default=False): bool,
-            vol.Required(CONF_BEACON): _phone(hass),
+            vol.Required(CONF_BEACON): _phone(hass, phone),
             vol.Optional(CONF_TRACKER): _entity("device_tracker"),
             vol.Optional(CONF_ZONE): _entity("zone"),
             vol.Optional(CONF_WIFI): _entity(["sensor", "binary_sensor", "device_tracker"]),
@@ -154,7 +165,7 @@ class HomeOrAwayConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
-                _schema(self.hass, networks), current
+                _schema(self.hass, networks, current.get(CONF_BEACON)), current
             ),
             errors=errors,
         )
@@ -192,7 +203,7 @@ class HomeOrAwayOptionsFlow(OptionsFlow):
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
-                _schema(self.hass, networks), current
+                _schema(self.hass, networks, current.get(CONF_BEACON)), current
             ),
             errors=errors,
         )

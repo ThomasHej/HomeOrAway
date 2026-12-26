@@ -3,7 +3,7 @@
 Home Assistant integration that unlocks the front door when your Android phone
 comes back, without relying on a GPS geofence to detect vertical movement.
 
-Status: 0.7.0, not yet tried against real hardware. Keep **dry run** on at first.
+Status: 0.7.1, not yet tried against real hardware. Keep **dry run** on at first.
 
 ## How it works
 
@@ -126,8 +126,8 @@ With dry run on, you get a notification where the door would have unlocked.
 - Stay home for a few days and check that the state never leaves *Home* or
   *Leaving?*.
 
-If it unlocks too early, raise the weakest signal that unlocks, for example to
--80 dBm. `ble_signal` on the sensor shows what is being heard.
+If it unlocks too early, raise the signal strength needed to count as home, for
+example to -80 dBm. `ble_signal` on the sensor shows what is being heard.
 
 ## Limits
 

@@ -95,6 +95,8 @@ async def test_lists_phone_and_needs_no_location(hass):
         f"phone ble transmitter ({uuid})"
     ]
 
+    assert fields["beacon_uuid"].config["custom_value"] is False
+
     data = {k: v for k, v in INPUT.items() if k not in ("phone_tracker", "zone")}
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {**data, "control_transmitter": True}

@@ -3,7 +3,7 @@ const ENTITY = "sensor.home_or_away";
 
 const TEXT = {
   en: {
-    door: "Door", lock: "Lock", heard: "Phone heard", signal: "Signal (unlocks from)",
+    door: "Door", lock: "Lock", heard: "Phone heard", signal: "Signal (needed for home)",
     silent: "Silent for (gone after)", receiver: "Heard by", receivers: "Bluetooth receivers",
     transmitter: "Phone transmitter", wifi: "Wi-Fi", zone: "In zone",
     leaving: "Leaving time left", lastDoor: "Door last opened", lastReturn: "Last return",
@@ -15,7 +15,7 @@ const TEXT = {
     results: {},
   },
   da: {
-    door: "Dør", lock: "Lås", heard: "Telefon høres", signal: "Signal (låser op fra)",
+    door: "Dør", lock: "Lås", heard: "Telefon høres", signal: "Signal (krav for hjemme)",
     silent: "Stille i (væk efter)", receiver: "Høres af", receivers: "Bluetooth-modtagere",
     transmitter: "Telefonens sender", wifi: "Wi-Fi", zone: "I zonen",
     leaving: "Tid tilbage til at gå", lastDoor: "Dør sidst åbnet", lastReturn: "Sidst kommet hjem",
