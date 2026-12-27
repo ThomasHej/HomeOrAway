@@ -137,6 +137,22 @@ class MachineTest(unittest.TestCase):
         self.assertEqual(phone.run(900), m.AWAY_NEARBY)
         self.assertEqual(phone.unlocks, 0)
 
+    def test_away_by_time_when_location_is_unknown(self):
+        phone = Phone()
+        phone.run(5)
+        phone.ble = False
+        self.assertEqual(phone.run(599), m.AWAY_NEARBY)
+        self.assertEqual(phone.run(1), m.AWAY)
+        # No door and no zone: not proof of leaving, so no unlock.
+        self.assertEqual(phone.come_back(), m.HOME)
+        self.assertEqual(phone.unlocks, 0)
+
+    def test_inside_zone_or_on_wifi_stays_nearby(self):
+        for phone in (Phone(inside=True), Phone(wifi=True)):
+            phone.run(5)
+            phone.ble = False
+            self.assertEqual(phone.run(3600), m.AWAY_NEARBY)
+
     def test_weak_signal_is_not_home(self):
         phone = Phone()
         phone.walk_out(60)

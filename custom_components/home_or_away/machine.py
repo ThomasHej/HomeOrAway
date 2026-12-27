@@ -25,6 +25,8 @@ class Timing:
     wifi_silence: float = 30
     min_away: float = 30
     door_memory: float = 300
+    # Only used when the phone's location is unknown.
+    away_after: float = 600
 
 
 class Machine:
@@ -132,6 +134,14 @@ class Machine:
             self.state = AWAY
             # Leaving the zone is a real departure, door event or not.
             self.armed = True
+        elif (
+            self.state == AWAY_NEARBY
+            and inside is None
+            and not wifi
+            and silent >= t.away_after
+        ):
+            # Silence is not proof of leaving, so this does not arm the unlock.
+            self.state = AWAY
         elif self.state == AWAY and (inside or wifi):
             self.state = AWAY_NEARBY
         return False

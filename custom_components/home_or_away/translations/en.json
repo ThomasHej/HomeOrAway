@@ -22,7 +22,8 @@
           "silence": "Slow leave: silence",
           "wifi_silence": "Silence with Wi-Fi lost or outside zone",
           "min_away": "Shortest absence that unlocks",
-          "door_memory": "Door opening remembered for"
+          "door_memory": "Door opening remembered for",
+          "away_after": "Away without location: silence"
         },
         "data_description": {
           "door_sensor": "Tells that the door was opened, which starts the check for you leaving. Pick any door contact sensor, your lock's own door sensor, or both. With several, any of them opening counts.",
@@ -43,7 +44,8 @@
           "silence": "Slow leave: silent this long means you left, door or not.",
           "wifi_silence": "Shorter wait when your home Wi-Fi is also lost, or you are outside the zone.",
           "min_away": "You must have been gone this long for your return to unlock.",
-          "door_memory": "Returns only unlock if the door was opened this long or less before the phone went silent."
+          "door_memory": "Returns only unlock if the door was opened this long or less before the phone went silent.",
+          "away_after": "Used when the phone's location is unknown: silent this long, and not on home Wi-Fi, changes Nearby to Away. Does not by itself make a return unlock."
         },
         "description": "One phone and one set of settings for the whole Home Assistant installation. The (?) at the top opens the full explanation."
       },
@@ -59,7 +61,8 @@
       "location_required": "Needs phone location and a zone",
       "lock_required": "Choose a lock, or turn off Unlock when coming home",
       "ssid_required": "Choose your Wi-Fi name; the Wi-Fi entity is a network name sensor",
-      "longer_than_silence": "Cannot be longer than the slow leave silence"
+      "longer_than_silence": "Cannot be longer than the slow leave silence",
+      "shorter_than_silence": "Cannot be shorter than the slow leave silence"
     },
     "abort": {
       "single_instance_allowed": "Already set up"
@@ -88,7 +91,8 @@
           "silence": "Slow leave: silence",
           "wifi_silence": "Silence with Wi-Fi lost or outside zone",
           "min_away": "Shortest absence that unlocks",
-          "door_memory": "Door opening remembered for"
+          "door_memory": "Door opening remembered for",
+          "away_after": "Away without location: silence"
         },
         "data_description": {
           "door_sensor": "Tells that the door was opened, which starts the check for you leaving. Pick any door contact sensor, your lock's own door sensor, or both. With several, any of them opening counts.",
@@ -109,7 +113,8 @@
           "silence": "Slow leave: silent this long means you left, door or not.",
           "wifi_silence": "Shorter wait when your home Wi-Fi is also lost, or you are outside the zone.",
           "min_away": "You must have been gone this long for your return to unlock.",
-          "door_memory": "Returns only unlock if the door was opened this long or less before the phone went silent."
+          "door_memory": "Returns only unlock if the door was opened this long or less before the phone went silent.",
+          "away_after": "Used when the phone's location is unknown: silent this long, and not on home Wi-Fi, changes Nearby to Away. Does not by itself make a return unlock."
         },
         "description": "One phone and one set of settings for the whole Home Assistant installation. The (?) at the top opens the full explanation."
       },
@@ -125,7 +130,8 @@
       "location_required": "Needs phone location and a zone",
       "lock_required": "Choose a lock, or turn off Unlock when coming home",
       "ssid_required": "Choose your Wi-Fi name; the Wi-Fi entity is a network name sensor",
-      "longer_than_silence": "Cannot be longer than the slow leave silence"
+      "longer_than_silence": "Cannot be longer than the slow leave silence",
+      "shorter_than_silence": "Cannot be shorter than the slow leave silence"
     }
   },
   "entity": {

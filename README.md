@@ -3,7 +3,7 @@
 Home Assistant integration that unlocks the front door when your Android phone
 comes back, without relying on a GPS geofence to detect vertical movement.
 
-Status: 0.8.0, not yet tried against real hardware. Keep **dry run** on at first.
+Status: 0.9.0, not yet tried against real hardware. Keep **dry run** on at first.
 
 ## How it works
 
@@ -16,7 +16,7 @@ stateDiagram-v2
     [*] --> Home
     Home --> Nearby : phone silent (10, 30 or 120 s)
     Home --> Away : silent 30 s, outside zone, no home Wi-Fi
-    Nearby --> Away : outside zone, no home Wi-Fi
+    Nearby --> Away : outside zone, or silent 10 min with location unknown
     Away --> Nearby : back in zone, or Wi-Fi connects
     Nearby --> Home : Bluetooth heard
     Away --> Home : Bluetooth heard
@@ -45,8 +45,8 @@ Pick the table that matches what you have set up.
 | Home | Silent for less than 120 s without a door opening | Home |
 | Nearby | Heard, strong enough | **Home** |
 | Nearby | Heard, too weak | Nearby |
-
-*Away* is never used.
+| Nearby | Silent 10 min | **Away** |
+| Away | Heard, strong enough | **Home** |
 
 ### 2. Bluetooth and Wi-Fi
 
@@ -58,8 +58,9 @@ Pick the table that matches what you have set up.
 | Home | Wi-Fi dropped, but Bluetooth still heard | Home |
 | Nearby | Heard, strong enough | **Home** |
 | Nearby | Wi-Fi connects, Bluetooth not heard | Nearby |
-
-*Away* is never used.
+| Nearby | Silent 10 min, and not on home Wi-Fi | **Away** |
+| Away | Heard, strong enough | **Home** |
+| Away | Wi-Fi connects | **Nearby** |
 
 ### 3. Bluetooth, Wi-Fi and zone
 
@@ -88,7 +89,9 @@ Pick the table that matches what you have set up.
 | Away | Back inside the zone | **Nearby** |
 | Away | Heard, strong enough | **Home** |
 
-If the phone reports no position, tables 3 and 4 behave like 2 and 1.
+Without a zone, or while the phone reports no position, *Away* comes from 10
+minutes of silence (tables 1 and 2). With a known position inside the zone you
+stay *Nearby* however long the silence is.
 
 ### When coming Home unlocks
 
@@ -114,7 +117,7 @@ also `sensor.home_or_away_presence`:
 |---|---|
 | Home (`home`) | Home, Leaving? (the door watch) |
 | Nearby (`nearby`) | Away, nearby |
-| Away (`away`) | Away (needs phone location and zone) |
+| Away (`away`) | Away |
 
 ## Requirements
 
@@ -225,7 +228,7 @@ only).
 | Lock | The lock to unlock. Needed only for *Unlock when coming home*. |
 | Unlock when coming home | Off: use your own automation instead. |
 | Phone | Whose beacon to listen for. |
-| Phone location and zone | Both optional. Give the Away state. The tracker must report a position. |
+| Phone location and zone | Both optional. Decide *Away* by where you are instead of by time. The tracker must report a position. |
 | Wi-Fi entity and name | Optional. A dropped Wi-Fi shortens the wait. It never unlocks. |
 | Notify service | Where messages go. |
 
@@ -239,6 +242,7 @@ only).
 | Silence with Wi-Fi lost or outside zone | 30 s | Faster | Steadier |
 | Shortest absence that unlocks | 30 s | Short dropouts may unlock the door | A quick trip back does not unlock |
 | Door opening remembered for | 300 s | Fewer unwanted unlocks | Covers lingering between the door and going out of range |
+| Away without location: silence | 600 s | *Away* sooner | A long errand in the building stays *Nearby* |
 
 An example with the defaults: you open the door at 12:00:00, walk out, and the
 phone is last heard at 12:00:20. At 12:00:30 you are *Nearby*. When it is heard

@@ -18,6 +18,7 @@ from homeassistant.helpers import selector
 
 from .beacon import transmitters
 from .const import (
+    CONF_AWAY_AFTER,
     CONF_BEACON,
     CONF_DOOR_MEMORY,
     CONF_DOOR_SILENCE,
@@ -117,6 +118,7 @@ def _schema(
             vol.Required(CONF_WIFI_SILENCE): _number(10, 900, "s"),
             vol.Required(CONF_MIN_AWAY): _number(0, 600, "s"),
             vol.Required(CONF_DOOR_MEMORY): _number(30, 1800, "s"),
+            vol.Required(CONF_AWAY_AFTER): _number(120, 7200, "s"),
             vol.Required(CONF_MIN_RSSI): _number(-100, -30, "dBm"),
             vol.Required(CONF_DRY_RUN): bool,
             vol.Required(CONF_TRANSMITTER): bool,
@@ -155,6 +157,8 @@ def _errors(user_input: dict[str, Any]) -> dict[str, str]:
     for shorter in (CONF_DOOR_SILENCE, CONF_WIFI_SILENCE):
         if user_input[shorter] > user_input[CONF_SILENCE]:
             errors[shorter] = "longer_than_silence"
+    if user_input[CONF_AWAY_AFTER] < user_input[CONF_SILENCE]:
+        errors[CONF_AWAY_AFTER] = "shorter_than_silence"
     return errors
 
 

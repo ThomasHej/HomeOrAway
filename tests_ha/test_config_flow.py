@@ -28,6 +28,7 @@ INPUT = {
     "wifi_silence": 30,
     "min_away": 30,
     "door_memory": 300,
+    "away_after": 600,
     "min_rssi": -100,
     "dry_run": True,
     "control_transmitter": False,
@@ -232,6 +233,7 @@ async def test_old_settings_get_the_new_defaults(hass):
             "wifi_silence",
             "min_away",
             "door_memory",
+            "away_after",
         )
     }
     entry = MockConfigEntry(
