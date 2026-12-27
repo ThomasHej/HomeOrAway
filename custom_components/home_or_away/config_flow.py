@@ -19,7 +19,12 @@ from homeassistant.helpers import selector
 from .beacon import transmitters
 from .const import (
     CONF_BEACON,
-    CONF_BLE_TIMEOUT,
+    CONF_DOOR_MEMORY,
+    CONF_DOOR_SILENCE,
+    CONF_DOOR_WATCH,
+    CONF_MIN_AWAY,
+    CONF_SILENCE,
+    CONF_WIFI_SILENCE,
     CONF_DOOR,
     CONF_DRY_RUN,
     CONF_LOCK,
@@ -31,7 +36,6 @@ from .const import (
     CONF_UNLOCK,
     CONF_VERBOSE,
     CONF_WIFI,
-    CONF_WINDOW,
     CONF_ZONE,
     DEFAULTS,
     DOMAIN,
@@ -107,8 +111,12 @@ def _schema(
                 )
             ),
             vol.Optional(CONF_NOTIFY): str,
-            vol.Required(CONF_WINDOW): _number(60, 900, "s"),
-            vol.Required(CONF_BLE_TIMEOUT): _number(15, 300, "s"),
+            vol.Required(CONF_DOOR_WATCH): _number(20, 600, "s"),
+            vol.Required(CONF_DOOR_SILENCE): _number(5, 60, "s"),
+            vol.Required(CONF_SILENCE): _number(30, 900, "s"),
+            vol.Required(CONF_WIFI_SILENCE): _number(10, 900, "s"),
+            vol.Required(CONF_MIN_AWAY): _number(0, 600, "s"),
+            vol.Required(CONF_DOOR_MEMORY): _number(30, 1800, "s"),
             vol.Required(CONF_MIN_RSSI): _number(-100, -30, "dBm"),
             vol.Required(CONF_DRY_RUN): bool,
             vol.Required(CONF_TRANSMITTER): bool,
@@ -144,8 +152,9 @@ def _errors(user_input: dict[str, Any]) -> dict[str, str]:
         errors[CONF_TRANSMITTER] = "location_required"
     if user_input[CONF_TRANSMITTER] and not user_input.get(CONF_NOTIFY):
         errors[CONF_NOTIFY] = "notify_required"
-    if user_input[CONF_BLE_TIMEOUT] >= user_input[CONF_WINDOW]:
-        errors[CONF_BLE_TIMEOUT] = "timeout_too_long"
+    for shorter in (CONF_DOOR_SILENCE, CONF_WIFI_SILENCE):
+        if user_input[shorter] > user_input[CONF_SILENCE]:
+            errors[shorter] = "longer_than_silence"
     return errors
 
 
@@ -198,7 +207,11 @@ class HomeOrAwayOptionsFlow(OptionsFlow):
         if user_input is not None and not (errors := _errors(user_input)):
             self._data = user_input
             return await self.async_step_check()
-        current = user_input or self.config_entry.options or self.config_entry.data
+        # Defaults first: settings added since the entry was saved are missing.
+        current = user_input or {
+            **DEFAULTS,
+            **(self.config_entry.options or self.config_entry.data),
+        }
         networks = await recent_networks(self.hass, current.get(CONF_WIFI))
         return self.async_show_form(
             step_id="init",

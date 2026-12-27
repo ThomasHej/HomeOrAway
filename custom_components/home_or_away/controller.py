@@ -22,7 +22,12 @@ from homeassistant.util import dt as dt_util
 from .beacon import APPLE_ID, is_beacon, last_heard, transmitters
 from .const import (
     CONF_BEACON,
-    CONF_BLE_TIMEOUT,
+    CONF_DOOR_MEMORY,
+    CONF_DOOR_SILENCE,
+    CONF_DOOR_WATCH,
+    CONF_MIN_AWAY,
+    CONF_SILENCE,
+    CONF_WIFI_SILENCE,
     CONF_DOOR,
     CONF_DRY_RUN,
     CONF_LOCK,
@@ -34,13 +39,12 @@ from .const import (
     CONF_UNLOCK,
     CONF_VERBOSE,
     CONF_WIFI,
-    CONF_WINDOW,
     CONF_ZONE,
     DEFAULTS,
     DOMAIN,
     EVENT_UNLOCK,
 )
-from .machine import AWAY, HOME, LEAVING, Machine
+from .machine import AWAY, HOME, LEAVING, Machine, Timing
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -59,10 +63,10 @@ class Controller:
         self.machine: Machine
         self.ble_present = False
         self.rssi: int | None = None
-        self.wifi = False
+        self.wifi: bool | None = None
         self.inside: bool | None = None
+        self._heard_at: float | None = None
         self.last_unlock: str | None = None
-        self._grace_until = 0.0
         self._published: tuple | None = None
         self._shown: tuple | None = None
         self._heard: bluetooth.BluetoothServiceInfoBleak | None = None
@@ -76,10 +80,20 @@ class Controller:
         _LOGGER.setLevel(logging.DEBUG if self.conf[CONF_VERBOSE] else logging.NOTSET)
         saved = await self._store.async_load() or {}
         now = time.monotonic()
-        self.machine = Machine(self.conf[CONF_WINDOW], saved.get("state", HOME), now)
+        self.machine = Machine(
+            Timing(
+                door_watch=self.conf[CONF_DOOR_WATCH],
+                door_silence=self.conf[CONF_DOOR_SILENCE],
+                silence=self.conf[CONF_SILENCE],
+                wifi_silence=self.conf[CONF_WIFI_SILENCE],
+                min_away=self.conf[CONF_MIN_AWAY],
+                door_memory=self.conf[CONF_DOOR_MEMORY],
+            ),
+            saved.get("state", HOME),
+            now,
+            saved.get("armed", False),
+        )
         self.last_unlock = saved.get("last_unlock")
-        # Give the scanners time to report before treating the phone as gone.
-        self._grace_until = now + self.conf[CONF_BLE_TIMEOUT]
 
         self._unsubs.append(
             async_track_state_change_event(
@@ -129,15 +143,20 @@ class Controller:
         # HA does not call back for repeated identical advertisements, so
         # presence comes from the time each one was last heard.
         newest = self._heard = last_heard(self.hass, self.conf[CONF_BEACON])
-        timeout = self.conf[CONF_BLE_TIMEOUT]
-        self.ble_present = newest is not None and now - newest.time < timeout
+        self._heard_at = newest.time if newest else None
+        self.ble_present = (
+            newest is not None and now - newest.time < self.conf[CONF_DOOR_SILENCE]
+        )
         self.rssi = newest.rssi if self.ble_present else None
 
-    def _read_wifi(self) -> bool:
+    def _read_wifi(self) -> bool | None:
         if not (entity_id := self.conf.get(CONF_WIFI)):
-            return False
+            return None
         if (state := self.hass.states.get(entity_id)) is None:
-            return False
+            return None
+        # Unknown is not the same as disconnected.
+        if state.state in ("unknown", "unavailable"):
+            return None
         if ssid := self.conf.get(CONF_SSID):
             return state.state == ssid
         return state.state in ("home", "on")
@@ -166,11 +185,13 @@ class Controller:
             return
         now = time.monotonic()
         self._read_ble(now)
-        self.machine.door_opened(now, self.ble_present)
+        if self._heard_at is not None:
+            self.machine.last_heard = max(self.machine.last_heard, self._heard_at)
+        self.machine.door_opened(now)
         self.last_door = dt_util.utcnow().isoformat()
         if self.machine.state == LEAVING:
             self.last_door_result = "leaving timer started"
-        elif not self.ble_present:
+        elif self.machine.state == HOME:
             self.last_door_result = "ignored, phone not heard"
         else:
             self.last_door_result = "ignored, already away"
@@ -205,9 +226,8 @@ class Controller:
         before = self.machine.state
         unlock = self.machine.update(
             now,
-            # During startup grace, silence does not count.
-            ble_present=self.ble_present or now < self._grace_until,
-            ble_near=self.ble_present and self.rssi >= self.conf[CONF_MIN_RSSI],
+            heard_at=self._heard_at,
+            strong=self.rssi is not None and self.rssi >= self.conf[CONF_MIN_RSSI],
             wifi=self.wifi,
             inside=self.inside,
         )
@@ -223,12 +243,13 @@ class Controller:
             elif before == AWAY:
                 self._set_transmitter(True)
 
-        published = (after, self.ble_present, self.wifi, self.inside, self.last_unlock)
+        published = (after, self.machine.armed, self.last_unlock)
         if published != self._published:
             self._published = published
             self._store.async_delay_save(
                 lambda: {
                     "state": self.machine.state,
+                    "armed": self.machine.armed,
                     "last_unlock": self.last_unlock,
                 },
                 1,
@@ -266,9 +287,6 @@ class Controller:
 
         Ages are in steps of 5 s to limit how often the sensor is written.
         """
-        silent = None
-        if self._heard is not None and self.ble_present:
-            silent = int((now - self._heard.time) // 5 * 5)
         remaining = self.machine.remaining(now)
         lock = self.conf.get(CONF_LOCK)
         wifi = self.conf.get(CONF_WIFI)
@@ -277,8 +295,9 @@ class Controller:
             "ble_heard": self.ble_present,
             "ble_signal": self.rssi,
             "ble_min_signal": self.conf[CONF_MIN_RSSI],
-            "ble_silent_seconds": silent,
-            "ble_timeout_seconds": self.conf[CONF_BLE_TIMEOUT],
+            "ble_silent_seconds": int(self.machine.silent(now) // 5 * 5),
+            "ble_timeout_seconds": self.conf[CONF_SILENCE],
+            "unlock_on_return": self.machine.armed,
             "ble_receiver": self._receiver() if self.ble_present else None,
             "bluetooth_receivers": bluetooth.async_scanner_count(
                 self.hass, connectable=False

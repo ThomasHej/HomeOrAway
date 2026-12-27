@@ -61,7 +61,7 @@ def report(hass: HomeAssistant, conf: dict[str, Any]) -> str:
 
     if info := last_heard(hass, conf[CONF_BEACON]):
         age = time.monotonic() - info.time
-        mark = OK if age < 60 else PROBLEM
+        mark = OK if age < 30 else PROBLEM
         lines.append(
             f"{mark} Phone beacon: heard {_ago(age)}, signal {info.rssi} dBm"
         )

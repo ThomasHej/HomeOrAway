@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 HOME = "home"
 LEAVING = "leaving"
 AWAY_NEARBY = "away_nearby"
@@ -9,83 +11,127 @@ AWAY = "away"
 
 STATES = [HOME, LEAVING, AWAY_NEARBY, AWAY]
 
-# Wi-Fi alone never unlocks. If it stays connected this long while we think
-# you are away, you got in some other way.
-WIFI_HOME_AFTER = 600
+# A door event can arrive a little after the phone has already gone quiet.
+DOOR_DELAY = 30
+
+
+@dataclass
+class Timing:
+    """All in seconds."""
+
+    door_watch: float = 60
+    door_silence: float = 10
+    silence: float = 120
+    wifi_silence: float = 30
+    min_away: float = 30
+    door_memory: float = 300
 
 
 class Machine:
     """Times are seconds from any monotonic clock."""
 
-    def __init__(self, window: float, state: str = HOME, now: float = 0) -> None:
-        self.window = window
+    def __init__(
+        self,
+        timing: Timing,
+        state: str = HOME,
+        now: float = 0,
+        armed: bool = False,
+    ) -> None:
+        self.timing = timing
         self.state = state if state in STATES else HOME
-        self._deadline = now + window if self.state == LEAVING else None
-        self._wifi_since: float | None = None
-        # How you last got home: "bluetooth" or "wifi".
+        # A saved door watch cannot be resumed.
+        if self.state == LEAVING:
+            self.state = HOME
+        # Whether coming back should unlock.
+        self.armed = armed
+        # How you last got home: "bluetooth", or "dropout" when it should not
+        # count as an arrival.
         self.arrived_by: str | None = None
+        # Silence is counted from the start until the phone is first heard.
+        self.last_heard = now
+        self._left_at = now - timing.min_away
+        self._door_at: float | None = None
+        self._wifi: bool | None = None
+        self._wifi_dropped: float | None = None
+
+    def silent(self, now: float) -> float:
+        return max(0.0, now - self.last_heard)
 
     def remaining(self, now: float) -> float | None:
-        """Seconds left of the leaving window, or None when not leaving."""
+        """Seconds left of the door watch, or None when not watching."""
         if self.state != LEAVING:
             return None
-        return max(0.0, self._deadline - now)
+        return max(0.0, self._door_at + self.timing.door_watch - now)
 
-    def door_opened(self, now: float, ble_present: bool) -> None:
-        """Start watching for the phone to disappear.
-
-        Only if it is being heard now: a phone that was already silent
-        tells us nothing about leaving.
-        """
-        if self.state in (HOME, LEAVING) and ble_present:
-            self._start_leaving(now)
+    def door_opened(self, now: float) -> None:
+        self._door_at = now
+        if self.state == HOME and self.silent(now) < self.timing.silence:
+            self.state = LEAVING
 
     def update(
         self,
         now: float,
         *,
-        ble_present: bool,
-        ble_near: bool,
-        wifi: bool,
+        heard_at: float | None,
+        strong: bool,
+        wifi: bool | None,
         inside: bool | None,
     ) -> bool:
         """Advance on the current inputs. Return True when the door should unlock.
 
+        heard_at is when the phone was last heard, strong whether that signal
+        is good enough to count as home. wifi is None when not configured and
         inside is None when the phone's location is unknown.
         """
-        if self.state == LEAVING:
-            if not ble_present and not wifi:
-                self.state = AWAY_NEARBY
-                self._wifi_since = None
-            elif now >= self._deadline:
-                self.state = HOME
+        t = self.timing
+        if heard_at is not None:
+            self.last_heard = max(self.last_heard, heard_at)
+        heard = heard_at is not None and now - heard_at < t.door_silence
+        silent = self.silent(now)
+
+        if wifi:
+            self._wifi_dropped = None
+        elif wifi is False and self._wifi:
+            self._wifi_dropped = now
+        self._wifi = wifi
+        outside = inside is False and not wifi and silent >= t.wifi_silence
+
+        if self.state in (HOME, LEAVING):
+            door = self._door_at
+            fast = (
+                self.state == LEAVING
+                and silent >= t.door_silence
+                and self.last_heard <= door + t.door_watch
+            )
+            dropped = (
+                self._wifi_dropped is not None
+                and self._wifi_dropped >= self.last_heard - t.silence
+                and silent >= t.wifi_silence
+            )
+            if fast or dropped or outside or silent >= t.silence:
+                self._left_at = self.last_heard
+                self.armed = outside or (
+                    door is not None
+                    and -DOOR_DELAY <= self.last_heard - door <= t.door_memory
+                )
+                self.state = AWAY if outside else AWAY_NEARBY
+            elif self.state == LEAVING and now >= door + t.door_watch:
+                # A silence that began inside the watch may still complete.
+                if heard or now >= door + t.door_watch + t.door_silence:
+                    self.state = HOME
             return False
 
-        if self.state == HOME:
-            return False
-
-        # Away states. Bluetooth is checked first and in both of them, so a
-        # missed geofence event cannot lock you out.
-        if ble_near:
-            self._start_leaving(now)
-            self.arrived_by = "bluetooth"
-            return True
-
-        if not wifi:
-            self._wifi_since = None
-        elif self._wifi_since is None:
-            self._wifi_since = now
-        elif now - self._wifi_since >= WIFI_HOME_AFTER:
+        if heard and strong:
+            unlock = self.armed and now - self._left_at >= t.min_away
             self.state = HOME
-            self.arrived_by = "wifi"
-            return False
+            self.armed = False
+            self.arrived_by = "bluetooth" if unlock else "dropout"
+            return unlock
 
-        if self.state == AWAY_NEARBY and inside is False:
+        if self.state == AWAY_NEARBY and outside:
             self.state = AWAY
-        elif self.state == AWAY and inside is True:
+            # Leaving the zone is a real departure, door event or not.
+            self.armed = True
+        elif self.state == AWAY and (inside or wifi):
             self.state = AWAY_NEARBY
         return False
-
-    def _start_leaving(self, now: float) -> None:
-        self.state = LEAVING
-        self._deadline = now + self.window

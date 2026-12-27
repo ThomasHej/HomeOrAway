@@ -3,7 +3,7 @@ const ENTITY = "sensor.home_or_away";
 
 const TEXT = {
   en: {
-    door: "Door", lock: "Lock", heard: "Phone heard", signal: "Signal (needed for home)",
+    door: "Door", lock: "Lock", heard: "Phone heard", signal: "Signal (needed for home)", armed: "Will unlock on return", settings: "Settings",
     silent: "Silent for (gone after)", receiver: "Heard by", receivers: "Bluetooth receivers",
     transmitter: "Phone transmitter", wifi: "Wi-Fi", zone: "In zone",
     leaving: "Leaving time left", lastDoor: "Door last opened", lastReturn: "Last return",
@@ -15,7 +15,7 @@ const TEXT = {
     results: {},
   },
   da: {
-    door: "Dør", lock: "Lås", heard: "Telefon høres", signal: "Signal (krav for hjemme)",
+    door: "Dør", lock: "Lås", heard: "Telefon høres", signal: "Signal (krav for hjemme)", armed: "Låser op ved hjemkomst", settings: "Indstillinger",
     silent: "Stille i (væk efter)", receiver: "Høres af", receivers: "Bluetooth-modtagere",
     transmitter: "Telefonens sender", wifi: "Wi-Fi", zone: "I zonen",
     leaving: "Tid tilbage til at gå", lastDoor: "Dør sidst åbnet", lastReturn: "Sidst kommet hjem",
@@ -92,6 +92,7 @@ class HomeOrAwayDiagnostics extends HTMLElement {
       [t.leaving, `${or(a.leaving_seconds_left)} s`],
       [t.lastDoor, result ? `${ago(a.last_door_opened)}: ${t.results[result] || result}` : t.never],
       [t.lastReturn, ago(a.last_unlock)],
+      [t.armed, a.unlock_on_return ? t.yes : t.no],
     ];
     const presence = hass.states["sensor.home_or_away_presence"]?.state;
     const detail = state.state === "leaving" ? t.leaving_ : t[state.state] || state.state;
@@ -106,7 +107,8 @@ class HomeOrAwayDiagnostics extends HTMLElement {
     return `<ha-card header="Home Or Away"><div class="card-content">
       <div style="display:flex;gap:12px;margin-bottom:12px">${top}</div>
       ${a.dry_run ? `<div style="margin-bottom:8px">(${t.dry})</div>` : ""}
-      <table style="width:100%;border-collapse:collapse">${body}</table></div></ha-card>`;
+      <table style="width:100%;border-collapse:collapse">${body}</table>
+      <div style="margin-top:12px;text-align:right"><a href="/config/integrations/integration/home_or_away" style="color:var(--primary-color)">${t.settings} ⚙</a></div></div></ha-card>`;
   }
 }
 

@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import sys
 import unittest
 
 spec = importlib.util.spec_from_file_location(
@@ -7,95 +8,149 @@ spec = importlib.util.spec_from_file_location(
     Path(__file__).parents[1] / "custom_components/home_or_away/machine.py",
 )
 m = importlib.util.module_from_spec(spec)
+sys.modules["machine"] = m
 spec.loader.exec_module(m)
 
 
-def step(machine, now, ble=False, near=None, wifi=False, inside=True):
-    return machine.update(
-        now,
-        ble_present=ble,
-        ble_near=ble if near is None else near,
-        wifi=wifi,
-        inside=inside,
-    )
+class Phone:
+    """Drives the machine one second at a time."""
+
+    def __init__(self, wifi=None, inside=None):
+        self.machine = m.Machine(m.Timing())
+        self.now = 0
+        self.heard_at = None
+        self.ble = True
+        self.strong = True
+        self.wifi = wifi
+        self.inside = inside
+        self.unlocks = 0
+
+    def run(self, seconds):
+        for _ in range(seconds):
+            self.now += 1
+            if self.ble:
+                self.heard_at = self.now
+            self.unlocks += self.machine.update(
+                self.now,
+                heard_at=self.heard_at,
+                strong=self.strong,
+                wifi=self.wifi,
+                inside=self.inside,
+            )
+        return self.machine.state
+
+    def door(self):
+        self.machine.door_opened(self.now)
+
+    def walk_out(self, seconds, **changes):
+        self.run(5)
+        self.door()
+        self.run(3)
+        self.ble = False
+        vars(self).update(changes)
+        return self.run(seconds)
+
+    def come_back(self):
+        self.ble = True
+        return self.run(1)
 
 
 class MachineTest(unittest.TestCase):
-    def away(self):
-        machine = m.Machine(180)
-        machine.door_opened(0, ble_present=True)
-        step(machine, 60)
-        self.assertEqual(machine.state, m.AWAY_NEARBY)
-        return machine
+    def test_fast_leave_after_door_ignores_wifi(self):
+        phone = Phone(wifi=True)
+        self.assertEqual(phone.walk_out(9), m.LEAVING)
+        self.assertEqual(phone.run(1), m.AWAY_NEARBY)
 
-    def test_full_trip(self):
-        machine = self.away()
-        self.assertFalse(step(machine, 100, inside=False))
-        self.assertEqual(machine.state, m.AWAY)
-        self.assertFalse(step(machine, 200, inside=True))
-        self.assertEqual(machine.state, m.AWAY_NEARBY)
-        self.assertTrue(step(machine, 300, ble=True))
-        self.assertEqual(machine.state, m.LEAVING)
-        self.assertFalse(step(machine, 480, ble=True))
-        self.assertEqual(machine.state, m.HOME)
+    def test_return_unlocks_once(self):
+        phone = Phone()
+        phone.walk_out(60)
+        self.assertEqual(phone.come_back(), m.HOME)
+        self.assertEqual(phone.machine.arrived_by, "bluetooth")
+        phone.run(5)
+        self.assertEqual(phone.unlocks, 1)
 
-    def test_unlocks_only_once(self):
-        machine = self.away()
-        self.assertTrue(step(machine, 100, ble=True))
-        self.assertFalse(step(machine, 101, ble=True))
+    def test_short_dropout_at_the_door_does_not_unlock(self):
+        phone = Phone()
+        self.assertEqual(phone.walk_out(15), m.AWAY_NEARBY)
+        self.assertEqual(phone.come_back(), m.HOME)
+        self.assertEqual(phone.machine.arrived_by, "dropout")
+        self.assertEqual(phone.unlocks, 0)
 
-    def test_heard_too_early_then_lost_unlocks_again(self):
-        machine = self.away()
-        self.assertTrue(step(machine, 100, ble=True))
-        step(machine, 170)
-        self.assertEqual(machine.state, m.AWAY_NEARBY)
-        self.assertTrue(step(machine, 200, ble=True))
+    def test_door_watch_ends(self):
+        phone = Phone()
+        phone.run(5)
+        phone.door()
+        self.assertEqual(phone.run(59), m.LEAVING)
+        self.assertEqual(phone.run(1), m.HOME)
+        phone.ble = False
+        self.assertEqual(phone.run(119), m.HOME)
+        self.assertEqual(phone.run(1), m.AWAY_NEARBY)
 
-    def test_sleeping_phone_without_door_does_nothing(self):
-        machine = m.Machine(180)
-        step(machine, 100)
-        self.assertEqual(machine.state, m.HOME)
-        self.assertFalse(step(machine, 200, ble=True))
+    def test_slow_leave_without_door_does_not_unlock(self):
+        phone = Phone(wifi=True)
+        phone.run(5)
+        phone.ble = False
+        self.assertEqual(phone.run(120), m.AWAY_NEARBY)
+        phone.come_back()
+        self.assertEqual(phone.unlocks, 0)
 
-    def test_phone_already_silent_when_door_opens(self):
-        machine = m.Machine(180)
-        machine.door_opened(0, ble_present=False)
-        self.assertEqual(machine.state, m.HOME)
+    def test_slow_leave_shortly_after_door_unlocks(self):
+        phone = Phone()
+        phone.run(5)
+        phone.door()
+        phone.run(200)
+        phone.ble = False
+        phone.run(120)
+        phone.come_back()
+        self.assertEqual(phone.unlocks, 1)
 
-    def test_wifi_keeps_leaving_until_lost(self):
-        machine = m.Machine(180)
-        machine.door_opened(0, ble_present=True)
-        step(machine, 60, wifi=True)
-        self.assertEqual(machine.state, m.LEAVING)
-        step(machine, 180, wifi=True)
-        self.assertEqual(machine.state, m.HOME)
+    def test_wifi_drop_shortens_the_wait(self):
+        phone = Phone(wifi=True)
+        phone.run(5)
+        phone.ble = False
+        phone.wifi = False
+        self.assertEqual(phone.run(29), m.HOME)
+        self.assertEqual(phone.run(1), m.AWAY_NEARBY)
 
-    def test_missed_geofence_event_still_unlocks(self):
-        machine = self.away()
-        step(machine, 100, inside=False)
-        self.assertTrue(step(machine, 200, ble=True, inside=False))
+    def test_wifi_that_was_never_connected_is_not_a_drop(self):
+        phone = Phone(wifi=False)
+        phone.run(5)
+        phone.ble = False
+        self.assertEqual(phone.run(60), m.HOME)
 
-    def test_weak_signal_and_wifi_do_not_unlock(self):
-        machine = self.away()
-        self.assertFalse(step(machine, 100, ble=True, near=False, wifi=True))
-        self.assertEqual(machine.state, m.AWAY_NEARBY)
+    def test_outside_zone_needs_silence(self):
+        phone = Phone(inside=False)
+        self.assertEqual(phone.run(60), m.HOME)
+        phone.ble = False
+        self.assertEqual(phone.run(30), m.AWAY)
+        phone.come_back()
+        self.assertEqual(phone.unlocks, 1)
 
-    def test_long_wifi_means_home(self):
-        machine = self.away()
-        step(machine, 100, wifi=True)
-        step(machine, 100 + m.WIFI_HOME_AFTER, wifi=True)
-        self.assertEqual(machine.state, m.HOME)
-        self.assertEqual(machine.arrived_by, "wifi")
+    def test_zone_and_wifi_bring_you_nearby_not_home(self):
+        phone = Phone(inside=True)
+        phone.walk_out(60)
+        phone.inside = False
+        self.assertEqual(phone.run(1), m.AWAY)
+        phone.inside = True
+        self.assertEqual(phone.run(1), m.AWAY_NEARBY)
+        phone.wifi = True
+        self.assertEqual(phone.run(900), m.AWAY_NEARBY)
+        self.assertEqual(phone.unlocks, 0)
 
-    def test_unknown_location_changes_nothing(self):
-        machine = self.away()
-        step(machine, 100, inside=None)
-        self.assertEqual(machine.state, m.AWAY_NEARBY)
+    def test_weak_signal_is_not_home(self):
+        phone = Phone()
+        phone.walk_out(60)
+        phone.strong = False
+        self.assertEqual(phone.come_back(), m.AWAY_NEARBY)
+        phone.strong = True
+        self.assertEqual(phone.run(1), m.HOME)
+        self.assertEqual(phone.unlocks, 1)
 
-    def test_restored_leaving_state_times_out(self):
-        machine = m.Machine(180, m.LEAVING, now=1000)
-        step(machine, 1180, ble=True)
-        self.assertEqual(machine.state, m.HOME)
+    def test_restart_does_not_unlock_without_hearing_the_phone(self):
+        machine = m.Machine(m.Timing(), m.AWAY_NEARBY, now=1000, armed=True)
+        args = {"strong": True, "wifi": None, "inside": None}
+        self.assertFalse(machine.update(1001, heard_at=None, **args))
+        self.assertTrue(machine.update(1002, heard_at=1002, **args))
 
 
 if __name__ == "__main__":

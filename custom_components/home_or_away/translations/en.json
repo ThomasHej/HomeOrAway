@@ -12,13 +12,17 @@
           "wifi_entity": "Wi-Fi entity (optional)",
           "ssid": "Home Wi-Fi name (only if the Wi-Fi entity is the phone's SSID sensor)",
           "notify_service": "Phone notify service, e.g. mobile_app_my_phone (optional)",
-          "leave_window": "Time after door opens in which the phone must disappear",
-          "ble_timeout": "Silence before Bluetooth counts as lost",
           "min_rssi": "Signal strength needed to count as home",
           "dry_run": "Dry run: notify only, never unlock",
           "control_transmitter": "Turn BLE Transmitter off while outside the zone",
           "verbose": "Verbose logging",
-          "unlock_when_home": "Unlock when coming home"
+          "unlock_when_home": "Unlock when coming home",
+          "door_watch": "Door watch",
+          "door_silence": "Quick leave: silence",
+          "silence": "Slow leave: silence",
+          "wifi_silence": "Silence with Wi-Fi lost or outside zone",
+          "min_away": "Shortest absence that unlocks",
+          "door_memory": "Door opening remembered for"
         },
         "data_description": {
           "door_sensor": "Tells that the door was opened, which starts the check for you leaving. Pick any door contact sensor, your lock's own door sensor, or both. With several, any of them opening counts.",
@@ -29,14 +33,19 @@
           "wifi_entity": "Optional, only used to see you leave or to notice you are home; it never unlocks. Use a router's device_tracker for the phone, or the phone's Wi-Fi connection sensor together with the name below.",
           "ssid": "Required if the Wi-Fi entity is the phone's Wi-Fi connection sensor. The list shows networks the phone has recently been on; you can also type the name. Otherwise leave empty.",
           "notify_service": "Optional. Where to send messages, such as dry run results and failed unlocks. For the Companion app it is mobile_app_ followed by the phone's name; see Developer tools, Actions, search for notify.",
-          "leave_window": "After the door opens, your phone must go silent within this time to count as leaving. Otherwise you are still home. Default 180 s: long enough to take the lift down.",
-          "ble_timeout": "How long the phone must be unheard before it counts as gone. Shorter notices leaving sooner; longer avoids false alarms from brief dropouts. Default 60 s.",
           "min_rssi": "How strong the phone's Bluetooth signal must be before you count as home again. -100 accepts any strength; -80 requires a stronger signal, so you must be closer. It does not affect detecting that you leave. The diagnostics card shows your signal.",
           "dry_run": "Keep on while testing. Nothing is unlocked and no unlock event is sent; you only get a message and a log entry.",
           "control_transmitter": "Saves a little phone battery by switching the transmitter off outside the zone. Needs phone location, zone and notify service. If the message to turn it on again is lost, you are locked out.",
           "verbose": "Writes door openings, state changes, signal strength and unlock decisions to the Home Assistant log. Turn off when you are done testing.",
-          "unlock_when_home": "Unlock the lock above when your phone is heard again (never because of Wi-Fi). Leave off to use your own automation on sensor.home_or_away_presence. Needs a lock."
-        }
+          "unlock_when_home": "Unlock the lock above when your phone is heard again (never because of Wi-Fi). Leave off to use your own automation on sensor.home_or_away_presence. Needs a lock.",
+          "door_watch": "After the door opens you are watched this long for a quick leave.",
+          "door_silence": "Quick leave: silent this long during the watch means you left.",
+          "silence": "Slow leave: silent this long means you left, door or not.",
+          "wifi_silence": "Shorter wait when your home Wi-Fi is also lost, or you are outside the zone.",
+          "min_away": "You must have been gone this long for your return to unlock.",
+          "door_memory": "Returns only unlock if the door was opened this long or less before the phone went silent."
+        },
+        "description": "One phone and one set of settings for the whole Home Assistant installation. The (?) at the top opens the full explanation."
       },
       "check": {
         "title": "Device check",
@@ -46,11 +55,11 @@
     "error": {
       "invalid_uuid": "Pick a phone from the list, or type its UUID",
       "notify_required": "Needed to control the transmitter",
-      "timeout_too_long": "Must be shorter than the leaving time",
       "no_sensor": "Choose at least one sensor",
       "location_required": "Needs phone location and a zone",
       "lock_required": "Choose a lock, or turn off Unlock when coming home",
-      "ssid_required": "Choose your Wi-Fi name; the Wi-Fi entity is a network name sensor"
+      "ssid_required": "Choose your Wi-Fi name; the Wi-Fi entity is a network name sensor",
+      "longer_than_silence": "Cannot be longer than the slow leave silence"
     },
     "abort": {
       "single_instance_allowed": "Already set up"
@@ -69,13 +78,17 @@
           "wifi_entity": "Wi-Fi entity (optional)",
           "ssid": "Home Wi-Fi name (only if the Wi-Fi entity is the phone's SSID sensor)",
           "notify_service": "Phone notify service, e.g. mobile_app_my_phone (optional)",
-          "leave_window": "Time after door opens in which the phone must disappear",
-          "ble_timeout": "Silence before Bluetooth counts as lost",
           "min_rssi": "Signal strength needed to count as home",
           "dry_run": "Dry run: notify only, never unlock",
           "control_transmitter": "Turn BLE Transmitter off while outside the zone",
           "verbose": "Verbose logging",
-          "unlock_when_home": "Unlock when coming home"
+          "unlock_when_home": "Unlock when coming home",
+          "door_watch": "Door watch",
+          "door_silence": "Quick leave: silence",
+          "silence": "Slow leave: silence",
+          "wifi_silence": "Silence with Wi-Fi lost or outside zone",
+          "min_away": "Shortest absence that unlocks",
+          "door_memory": "Door opening remembered for"
         },
         "data_description": {
           "door_sensor": "Tells that the door was opened, which starts the check for you leaving. Pick any door contact sensor, your lock's own door sensor, or both. With several, any of them opening counts.",
@@ -86,14 +99,19 @@
           "wifi_entity": "Optional, only used to see you leave or to notice you are home; it never unlocks. Use a router's device_tracker for the phone, or the phone's Wi-Fi connection sensor together with the name below.",
           "ssid": "Required if the Wi-Fi entity is the phone's Wi-Fi connection sensor. The list shows networks the phone has recently been on; you can also type the name. Otherwise leave empty.",
           "notify_service": "Optional. Where to send messages, such as dry run results and failed unlocks. For the Companion app it is mobile_app_ followed by the phone's name; see Developer tools, Actions, search for notify.",
-          "leave_window": "After the door opens, your phone must go silent within this time to count as leaving. Otherwise you are still home. Default 180 s: long enough to take the lift down.",
-          "ble_timeout": "How long the phone must be unheard before it counts as gone. Shorter notices leaving sooner; longer avoids false alarms from brief dropouts. Default 60 s.",
           "min_rssi": "How strong the phone's Bluetooth signal must be before you count as home again. -100 accepts any strength; -80 requires a stronger signal, so you must be closer. It does not affect detecting that you leave. The diagnostics card shows your signal.",
           "dry_run": "Keep on while testing. Nothing is unlocked and no unlock event is sent; you only get a message and a log entry.",
           "control_transmitter": "Saves a little phone battery by switching the transmitter off outside the zone. Needs phone location, zone and notify service. If the message to turn it on again is lost, you are locked out.",
           "verbose": "Writes door openings, state changes, signal strength and unlock decisions to the Home Assistant log. Turn off when you are done testing.",
-          "unlock_when_home": "Unlock the lock above when your phone is heard again (never because of Wi-Fi). Leave off to use your own automation on sensor.home_or_away_presence. Needs a lock."
-        }
+          "unlock_when_home": "Unlock the lock above when your phone is heard again (never because of Wi-Fi). Leave off to use your own automation on sensor.home_or_away_presence. Needs a lock.",
+          "door_watch": "After the door opens you are watched this long for a quick leave.",
+          "door_silence": "Quick leave: silent this long during the watch means you left.",
+          "silence": "Slow leave: silent this long means you left, door or not.",
+          "wifi_silence": "Shorter wait when your home Wi-Fi is also lost, or you are outside the zone.",
+          "min_away": "You must have been gone this long for your return to unlock.",
+          "door_memory": "Returns only unlock if the door was opened this long or less before the phone went silent."
+        },
+        "description": "One phone and one set of settings for the whole Home Assistant installation. The (?) at the top opens the full explanation."
       },
       "check": {
         "title": "Device check",
@@ -103,11 +121,11 @@
     "error": {
       "invalid_uuid": "Pick a phone from the list, or type its UUID",
       "notify_required": "Needed to control the transmitter",
-      "timeout_too_long": "Must be shorter than the leaving time",
       "no_sensor": "Choose at least one sensor",
       "location_required": "Needs phone location and a zone",
       "lock_required": "Choose a lock, or turn off Unlock when coming home",
-      "ssid_required": "Choose your Wi-Fi name; the Wi-Fi entity is a network name sensor"
+      "ssid_required": "Choose your Wi-Fi name; the Wi-Fi entity is a network name sensor",
+      "longer_than_silence": "Cannot be longer than the slow leave silence"
     }
   },
   "entity": {

@@ -3,26 +3,53 @@
 Home Assistant integration that unlocks the front door when your Android phone
 comes back, without relying on a GPS geofence to detect vertical movement.
 
-Status: 0.7.1, not yet tried against real hardware. Keep **dry run** on at first.
+Status: 0.8.0, not yet tried against real hardware. Keep **dry run** on at first.
 
 ## How it works
 
-| State | Event | Next state |
-|---|---|---|
-| Home | Door opens while the phone is heard | Leaving? |
-| Leaving? | Bluetooth and Wi-Fi both lost | Away, nearby |
-| Leaving? | Time runs out (3 min) | Home |
-| Away, nearby | Phone leaves the zone | Away |
-| Away | Phone enters the zone | Away, nearby |
-| Away or Away, nearby | Bluetooth heard | **Unlock**, then Leaving? |
-| Away or Away, nearby | Wi-Fi connected for 10 min | Home |
+The phone is "heard" when a Bluetooth receiver picks up its beacon, and
+"silent" for the time since it was last heard.
+
+| Change | When |
+|---|---|
+| Home → Nearby, quick | Within 60 s of the door opening, silent for 10 s |
+| Home → Nearby, slow | Silent for 120 s, **or** silent for 30 s after your Wi-Fi dropped |
+| Home or Nearby → Away | Outside the zone and silent for 30 s |
+| Away → Nearby | Entering the zone, or Wi-Fi connecting |
+| Nearby or Away → Home | Bluetooth heard at or above the signal setting |
+
+Only Bluetooth brings you Home. All times are settings.
+
+A return **unlocks** only if both are true:
+
+- You were gone at least 30 s (counted from when the phone was last heard).
+- The door was opened within 5 minutes before the phone went silent, or you
+  left the zone.
+
+Otherwise you simply become Home again.
+
+### With and without Wi-Fi and zone
+
+Both are optional.
+
+| Change | Wi-Fi and zone | No Wi-Fi | No zone | Neither |
+|---|---|---|---|---|
+| Quick leave (door + 10 s) | yes | yes | yes | yes |
+| Slow leave, 120 s | yes | yes | yes | yes |
+| Leave after 30 s | Wi-Fi drop or outside zone | outside zone | Wi-Fi drop | no |
+| Away state | yes | yes | never | never |
+| Away → Nearby | zone or Wi-Fi | zone | not used | not used |
+| Unlock on return | yes | yes | yes | yes |
+
+Without a zone you go between Home and Nearby only. Without a zone, a departure
+without a door event never unlocks.
 
 The detailed state is shown in `sensor.home_or_away`. For automations there is
 also `sensor.home_or_away_presence`:
 
 | Presence | Detailed state |
 |---|---|
-| Home (`home`) | Home, Leaving? |
+| Home (`home`) | Home, Leaving? (the door watch) |
 | Nearby (`nearby`) | Away, nearby |
 | Away (`away`) | Away (needs phone location and zone) |
 
@@ -117,12 +144,61 @@ Times in seconds move in steps of 5.
 Turn on *Verbose logging* in the integration's settings, then see *Settings →
 System → Logs* and load the full log. Search for `home_or_away`.
 
+## Settings explained
+
+There is **one** set of settings for the whole Home Assistant installation, and
+it follows **one** phone. It is not per user: another person in the household
+is not tracked and does not unlock.
+
+Change them under *Settings → Devices & services → Home Or Away →
+Configure*, or with the *Settings* link on the diagnostics card (administrators
+only).
+
+### Devices
+
+| Setting | What it does |
+|---|---|
+| Door sensor(s) | Opening any of them starts the door watch. A lock's built-in sensor works. |
+| Lock | The lock to unlock. Needed only for *Unlock when coming home*. |
+| Unlock when coming home | Off: use your own automation instead. |
+| Phone | Whose beacon to listen for. |
+| Phone location and zone | Both optional. Give the Away state. The tracker must report a position. |
+| Wi-Fi entity and name | Optional. A dropped Wi-Fi shortens the wait. It never unlocks. |
+| Notify service | Where messages go. |
+
+### Times
+
+| Setting | Default | Lower | Higher |
+|---|---|---|---|
+| Door watch | 60 s | You must get out of range sooner | Covers a slow lift, but indoor dropouts after using the door count longer |
+| Quick leave: silence | 10 s | Faster, more false "Nearby" from brief dropouts | Slower, steadier |
+| Slow leave: silence | 120 s | Notices leaving without a door event sooner | Ignores longer dropouts, such as a sleeping phone |
+| Silence with Wi-Fi lost or outside zone | 30 s | Faster | Steadier |
+| Shortest absence that unlocks | 30 s | Short dropouts may unlock the door | A quick trip back does not unlock |
+| Door opening remembered for | 300 s | Fewer unwanted unlocks | Covers lingering between the door and going out of range |
+
+An example with the defaults: you open the door at 12:00:00, walk out, and the
+phone is last heard at 12:00:20. At 12:00:30 you are *Nearby*. When it is heard
+again after 12:00:50 the door unlocks; before that you are just *Home* again.
+
+A long silence is not proof that you left. If your *Presence* changes while you
+are at home, raise the silence settings. *Verbose logging* shows the gaps.
+
+### Other
+
+| Setting | What it does |
+|---|---|
+| Signal strength needed to count as home | -100 accepts any strength; -80 requires a stronger signal. Does not affect leaving. |
+| Dry run | Notifies instead of unlocking. It does not stop your own automations. |
+| Turn BLE Transmitter off | Saves some battery outside the zone. Risky: a lost "turn on" message locks you out. |
+| Verbose logging | Writes events and signal strength to the Home Assistant log. |
+
 ## Testing
 
 With dry run on, you get a notification where the door would have unlocked.
 
-- Leave for 5 minutes and check that the state reaches *Away, nearby*.
-- Walk back and note where you are when the notification arrives.
+- Open the door, walk away and check that the state reaches *Away, nearby*.
+- Walk back after at least 30 s and note where you are when the notification arrives.
 - Stay home for a few days and check that the state never leaves *Home* or
   *Leaving?*.
 
@@ -131,9 +207,8 @@ example to -80 dBm. `ble_signal` on the sensor shows what is being heard.
 
 ## Limits
 
-- A trip shorter than the Bluetooth timeout (60 s) is not noticed.
-- If Bluetooth drops for that long while you are just outside, or just after
-  you left, hearing it again unlocks the door.
+- A dropout of 30 s or more right after you use the door unlocks it when the
+  phone is heard again.
 - Anyone standing at the door with you gets in too.
 - With *Turn BLE Transmitter off* enabled, a lost "turn on" message leaves you
   locked out. It is off by default.

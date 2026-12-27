@@ -5,7 +5,10 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from pytest_homeassistant_custom_component.common import async_mock_service
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_mock_service,
+)
 
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
@@ -19,8 +22,12 @@ INPUT = {
     "beacon_uuid": "00000000-0000-0000-0000-000000000001",
     "phone_tracker": "device_tracker.phone",
     "zone": "zone.home",
-    "leave_window": 180,
-    "ble_timeout": 60,
+    "door_watch": 60,
+    "door_silence": 10,
+    "silence": 120,
+    "wifi_silence": 30,
+    "min_away": 30,
+    "door_memory": 300,
     "min_rssi": -100,
     "dry_run": True,
     "control_transmitter": False,
@@ -138,6 +145,8 @@ async def test_return_without_lock(hass, monkeypatch, caplog, dry_run):
         "custom_components.home_or_away.controller.last_heard", lambda *_: heard
     )
     controller.machine.state = "away"
+    controller.machine.armed = True
+    controller.machine._left_at -= 60
     controller._evaluate()
     await hass.async_block_till_done()
     assert hass.states.get("sensor.home_or_away_presence").state == "home"
@@ -182,6 +191,8 @@ async def test_unlocks_only_when_asked(hass, monkeypatch, unlock):
     controller = result["result"].runtime_data
 
     controller.machine.state = "away_nearby"
+    controller.machine.armed = True
+    controller.machine._left_at -= 60
     controller._evaluate()
     await hass.async_block_till_done()
     assert hass.states.get("sensor.home_or_away_presence").state == "nearby"
@@ -206,3 +217,34 @@ async def test_card_is_served(hass, hass_client):
     response = await client.get("/home_or_away/card.js")
     assert response.status == 200
     assert "home-or-away-diagnostics" in await response.text()
+
+
+async def test_old_settings_get_the_new_defaults(hass):
+    """An entry saved by 0.7 has no timing settings."""
+    old = {
+        k: v
+        for k, v in INPUT.items()
+        if k
+        not in (
+            "door_watch",
+            "door_silence",
+            "silence",
+            "wifi_silence",
+            "min_away",
+            "door_memory",
+        )
+    }
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={**old, "leave_window": 180, "ble_timeout": 60}
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    suggested = {
+        str(key): (key.description or {}).get("suggested_value")
+        for key in result["data_schema"].schema
+    }
+    assert suggested["silence"] == 120
+    assert await hass.config_entries.async_unload(entry.entry_id)
