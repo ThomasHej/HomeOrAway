@@ -20,16 +20,18 @@ async def async_setup_entry(
     entry: HomeOrAwayEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    async_add_entities(
-        [
-            StateSensor(entry.runtime_data, entry.entry_id),
-            PresenceSensor(entry.runtime_data, entry.entry_id),
-        ]
-    )
+    for subentry_id, controller in entry.runtime_data.items():
+        async_add_entities(
+            [
+                StateSensor(controller, subentry_id),
+                PresenceSensor(controller, subentry_id),
+            ],
+            config_subentry_id=subentry_id,
+        )
 
 
 class StateSensor(SensorEntity):
-    _attr_has_entity_name = True
+    _attr_has_entity_name = False
     _attr_should_poll = False
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = STATES
@@ -42,10 +44,9 @@ class StateSensor(SensorEntity):
 
     def __init__(self, controller: Controller, entry_id: str) -> None:
         self._controller = controller
-        self._attr_unique_id = entry_id
-        # Existing sensors keep the id they are registered with.
-        self.entity_id = f"sensor.home_or_away_{slugify(controller.name)}"
-        self._attr_name = controller.name
+        self._attr_unique_id = f"{entry_id}_state"
+        self.entity_id = f"sensor.{slugify(controller.name)}_home_or_away"
+        self._attr_name = f"{controller.name} status"
 
     @property
     def native_value(self) -> str:
@@ -76,8 +77,9 @@ class PresenceSensor(StateSensor):
     def __init__(self, controller: Controller, entry_id: str) -> None:
         super().__init__(controller, entry_id)
         self._attr_unique_id = f"{entry_id}_presence"
-        self.entity_id = f"sensor.home_or_away_{slugify(controller.name)}_presence"
-        self._attr_name = f"{controller.name} presence"
+        self.entity_id = f"sensor.{slugify(controller.name)}_presence"
+        # Shown as for example "Thomas: Away".
+        self._attr_name = controller.name
 
     @property
     def native_value(self) -> str:

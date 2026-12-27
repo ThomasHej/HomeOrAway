@@ -9,7 +9,7 @@ from uuid import UUID
 
 from homeassistant.components import bluetooth
 from homeassistant.components.zone import in_zone
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
@@ -37,6 +37,7 @@ from .const import (
     CONF_SSID,
     CONF_TRACKER,
     CONF_TRANSMITTER,
+    CONF_USER,
     CONF_UNLOCK,
     CONF_VERBOSE,
     CONF_WIFI,
@@ -62,17 +63,16 @@ class _Named(logging.LoggerAdapter):
 
 
 class Controller:
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    def __init__(self, hass: HomeAssistant, subentry: ConfigSubentry) -> None:
         self.hass = hass
-        self.name = entry.title
-        self.entry_id = entry.entry_id
-        self.signal = f"{SIGNAL_UPDATE}_{entry.entry_id}"
-        self._log = _Named(_LOGGER, {"name": entry.title})
-        # The options form omits cleared optional fields, so it replaces the data.
-        self.conf = {**DEFAULTS, **(entry.options or entry.data)}
+        self.name = subentry.title
+        self.entry_id = subentry.subentry_id
+        self.signal = f"{SIGNAL_UPDATE}_{subentry.subentry_id}"
+        self._log = _Named(_LOGGER, {"name": subentry.title})
+        self.conf = {**DEFAULTS, **subentry.data}
         self._beacon = UUID(self.conf[CONF_BEACON]).bytes
         self._doors: list[str] = self.conf[CONF_DOOR]
-        self._store: Store[dict] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
+        self._store: Store[dict] = Store(hass, 1, f"{DOMAIN}.{subentry.subentry_id}")
         self._unsubs: list = []
         self.machine: Machine
         self.ble_present = False
@@ -314,7 +314,7 @@ class Controller:
         return {
             "person": self.name,
             "presence": PRESENCE[self.machine.state],
-            "entry_id": self.entry_id,
+            "user_id": self.conf.get(CONF_USER),
             "ble_heard": self.ble_present,
             "ble_signal": self.rssi,
             "ble_min_signal": self.conf[CONF_MIN_RSSI],
@@ -368,7 +368,11 @@ class Controller:
         # For your own automations. Not sent during dry run.
         self.hass.bus.async_fire(
             EVENT_UNLOCK,
-            {"name": self.name, "entry_id": self.entry_id, "rssi": rssi},
+            {
+                "name": self.name,
+                "user_id": self.conf.get(CONF_USER),
+                "rssi": rssi,
+            },
         )
         lock = self.conf.get(CONF_LOCK)
         if not (self.conf[CONF_UNLOCK] and lock):

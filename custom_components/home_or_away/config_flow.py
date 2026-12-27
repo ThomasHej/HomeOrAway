@@ -1,4 +1,4 @@
-"""Setup and options forms."""
+"""Setup forms: the integration, then one per user."""
 
 from __future__ import annotations
 
@@ -8,13 +8,16 @@ from uuid import UUID
 import voluptuous as vol
 
 from homeassistant.config_entries import (
+    SOURCE_RECONFIGURE,
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
-    OptionsFlow,
+    ConfigSubentryFlow,
+    SubentryFlowResult,
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
+from homeassistant.helpers.http import current_request
 
 from .beacon import transmitters
 from .const import (
@@ -35,14 +38,16 @@ from .const import (
     CONF_SSID,
     CONF_TRACKER,
     CONF_TRANSMITTER,
+    CONF_USER,
     CONF_UNLOCK,
     CONF_VERBOSE,
     CONF_WIFI,
     CONF_ZONE,
     DEFAULTS,
     DOMAIN,
+    SUBENTRY_PERSON,
 )
-from .defaults import DOOR_CLASSES, suggestions
+from .defaults import DOOR_CLASSES, ha_users, phone_for_user, suggestions
 from .status import report
 from .wifi import recent_networks
 
@@ -169,113 +174,130 @@ def _errors(user_input: dict[str, Any]) -> dict[str, str]:
     return errors
 
 
-def _in_use(hass: HomeAssistant, uuid: str, but: str | None = None) -> bool:
-    """Whether another person already has this phone."""
-    return any(
-        (entry.options or entry.data)[CONF_BEACON].lower() == uuid.lower()
-        for entry in hass.config_entries.async_entries(DOMAIN)
-        if entry.entry_id != but
-    )
-
-
 class HomeOrAwayConfigFlow(ConfigFlow, domain=DOMAIN):
-    """One entry per phone: first pick it, then check what was filled in."""
+    """Adds the integration. People are added to it afterwards."""
 
-    VERSION = 1
-    _data: dict[str, Any]
-    _phone_uuid: str
+    VERSION = 2
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        errors: dict[str, str] = {}
         if user_input is not None:
-            uuid = user_input[CONF_BEACON]
-            try:
-                UUID(uuid)
-            except ValueError:
-                errors[CONF_BEACON] = "invalid_uuid"
-            else:
-                if _in_use(self.hass, uuid):
-                    errors[CONF_BEACON] = "phone_in_use"
-            if not errors:
-                self._phone_uuid = uuid
-                return await self.async_step_devices()
-        free = [u for u in transmitters(self.hass) if not _in_use(self.hass, u)]
-        suggested = user_input or ({CONF_BEACON: free[0]} if free else {})
-        return self.async_show_form(
-            step_id="user",
-            data_schema=self.add_suggested_values_to_schema(
-                vol.Schema({vol.Required(CONF_BEACON): _phone(self.hass, None)}),
-                suggested,
-            ),
-            errors=errors,
-        )
+            return self.async_create_entry(title="Home Or Away", data={})
+        return self.async_show_form(step_id="user", data_schema=vol.Schema({}))
 
-    async def async_step_devices(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            data = {**user_input, CONF_BEACON: self._phone_uuid}
-            if not (errors := _errors(data)):
-                self._data = data
-                return await self.async_step_check()
-        current = user_input or await suggestions(self.hass, self._phone_uuid)
-        networks = await recent_networks(self.hass, current.get(CONF_WIFI))
-        fields = _schema(self.hass, networks, None).schema
-        return self.async_show_form(
-            step_id="devices",
-            data_schema=self.add_suggested_values_to_schema(
-                # The phone was chosen in the step before.
-                vol.Schema({k: v for k, v in fields.items() if k != CONF_BEACON}),
-                current,
-            ),
-            errors=errors,
-        )
-
-    async def async_step_check(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Show what is active. Submitting saves, whatever the result."""
-        if user_input is not None:
-            return self.async_create_entry(title=self._data[CONF_NAME], data=self._data)
-        return self.async_show_form(
-            step_id="check",
-            data_schema=vol.Schema({}),
-            description_placeholders={"report": report(self.hass, self._data)},
-        )
-
-    @staticmethod
+    @classmethod
     @callback
-    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
-        return HomeOrAwayOptionsFlow()
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        return {SUBENTRY_PERSON: PersonFlow}
 
 
-class HomeOrAwayOptionsFlow(OptionsFlow):
+def _logged_in_user() -> str | None:
+    """The HA user who is filling in the form."""
+    if (request := current_request.get()) and (user := request.get("hass_user")):
+        return user.id
+    return None
+
+
+class PersonFlow(ConfigSubentryFlow):
+    """One person's setup: choose the HA user, then the rest is filled in."""
+
+    _user_id: str
     _data: dict[str, Any]
 
-    async def async_step_init(
+    @property
+    def _editing(self) -> str | None:
+        if self.source == SOURCE_RECONFIGURE:
+            return self._get_reconfigure_subentry().subentry_id
+        return None
+
+    def _others(self) -> list:
+        return [
+            subentry
+            for subentry in self._get_entry().subentries.values()
+            if subentry.subentry_id != self._editing
+        ]
+
+    async def async_step_user(
         self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    ) -> SubentryFlowResult:
+        return await self._async_choose_user("user", user_input)
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return await self._async_choose_user("reconfigure", user_input)
+
+    async def _async_choose_user(
+        self, step_id: str, user_input: dict[str, Any] | None
+    ) -> SubentryFlowResult:
+        if user_input is not None:
+            self._user_id = user_input[CONF_USER]
+            return await self.async_step_settings()
+        taken = {subentry.unique_id for subentry in self._others()}
+        users = {u.id: u.name for u in await ha_users(self.hass) if u.id not in taken}
+        if not users:
+            return self.async_abort(reason="all_users_assigned")
+        preferred = (
+            self._get_reconfigure_subentry().unique_id
+            if self._editing
+            else _logged_in_user()
+        )
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_USER,
+                        default=preferred if preferred in users else next(iter(users)),
+                    ): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=[
+                                selector.SelectOptionDict(value=uid, label=name)
+                                for uid, name in users.items()
+                            ],
+                            mode=selector.SelectSelectorMode.DROPDOWN,
+                        )
+                    )
+                }
+            ),
+        )
+
+    async def async_step_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
         errors: dict[str, str] = {}
-        if user_input is not None and not (errors := _errors(user_input)):
-            if _in_use(
-                self.hass, user_input[CONF_BEACON], self.config_entry.entry_id
-            ):
+        if user_input is not None:
+            data = {**user_input, CONF_USER: self._user_id}
+            errors = _errors(data)
+            others = self._others()
+            beacon = data[CONF_BEACON].lower()
+            if any(o.data[CONF_BEACON].lower() == beacon for o in others):
                 errors[CONF_BEACON] = "phone_in_use"
-            else:
-                self._data = user_input
+            name = data[CONF_NAME].casefold()
+            if any(o.title.casefold() == name for o in others):
+                errors[CONF_NAME] = "name_in_use"
+            if not errors:
+                self._data = data
                 return await self.async_step_check()
-        # Defaults first: settings added since the entry was saved are missing.
-        current = user_input or {
-            **DEFAULTS,
-            CONF_NAME: self.config_entry.title,
-            **(self.config_entry.options or self.config_entry.data),
-        }
+
+        current = user_input
+        if current is None:
+            saved = self._get_reconfigure_subentry() if self._editing else None
+            if saved and saved.unique_id in (self._user_id, None):
+                current = {**DEFAULTS, **saved.data}
+            else:
+                current = await suggestions(
+                    self.hass,
+                    await phone_for_user(self.hass, self._user_id),
+                    self._user_id,
+                    self._others(),
+                )
         networks = await recent_networks(self.hass, current.get(CONF_WIFI))
         return self.async_show_form(
-            step_id="init",
+            step_id="settings",
             data_schema=self.add_suggested_values_to_schema(
                 _schema(self.hass, networks, current.get(CONF_BEACON)), current
             ),
@@ -284,14 +306,23 @@ class HomeOrAwayOptionsFlow(OptionsFlow):
 
     async def async_step_check(
         self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        if user_input is not None:
-            self.hass.config_entries.async_update_entry(
-                self.config_entry, title=self._data[CONF_NAME]
+    ) -> SubentryFlowResult:
+        """Show what is active. Submitting saves, whatever the result."""
+        if user_input is None:
+            return self.async_show_form(
+                step_id="check",
+                data_schema=vol.Schema({}),
+                description_placeholders={"report": report(self.hass, self._data)},
             )
-            return self.async_create_entry(data=self._data)
-        return self.async_show_form(
-            step_id="check",
-            data_schema=vol.Schema({}),
-            description_placeholders={"report": report(self.hass, self._data)},
+        title = self._data[CONF_NAME]
+        if self._editing:
+            return self.async_update_and_abort(
+                self._get_entry(),
+                self._get_reconfigure_subentry(),
+                title=title,
+                unique_id=self._user_id,
+                data=self._data,
+            )
+        return self.async_create_entry(
+            title=title, data=self._data, unique_id=self._user_id
         )

@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from typing import Any
 
+from homeassistant.auth.models import User
+from homeassistant.config_entries import ConfigSubentry
+
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from .beacon import transmitters
 from .const import (
+    CONF_BEACON,
     CONF_DOOR,
     CONF_LOCK,
     CONF_NAME,
@@ -18,7 +22,6 @@ from .const import (
     CONF_WIFI,
     CONF_ZONE,
     DEFAULTS,
-    DOMAIN,
 )
 from .wifi import NOT_NAMES, recent_networks
 
@@ -44,22 +47,65 @@ def _door_sensors(hass: HomeAssistant, lock: str | None) -> list[str]:
     return doors if len(doors) == 1 else []
 
 
-async def suggestions(hass: HomeAssistant, uuid: str) -> dict[str, Any]:
+async def ha_users(hass: HomeAssistant) -> list[User]:
+    """The people who can log in."""
+    return [
+        user
+        for user in await hass.auth.async_get_users()
+        if user.is_active and not user.system_generated
+    ]
+
+
+def _trackers(hass: HomeAssistant, user_id: str) -> list[str]:
+    return [
+        tracker
+        for person in hass.states.async_all("person")
+        if person.attributes.get("user_id") == user_id
+        for tracker in person.attributes.get("device_trackers", [])
+    ]
+
+
+def _prefix(entity_id: str) -> str:
+    """The Companion app names its entities after the phone."""
+    return entity_id.split(".")[1].removesuffix("_ble_transmitter")
+
+
+async def user_for_tracker(hass: HomeAssistant, tracker: str | None) -> User | None:
+    for user in await ha_users(hass):
+        if tracker in _trackers(hass, user.id):
+            return user
+    return None
+
+
+async def phone_for_user(hass: HomeAssistant, user_id: str) -> str | None:
+    """The beacon UUID of the phone that belongs to this user's person."""
+    trackers = _trackers(hass, user_id)
+    for uuid, state in transmitters(hass).items():
+        if f"device_tracker.{_prefix(state.entity_id)}" in trackers:
+            return uuid
+    return None
+
+
+async def suggestions(
+    hass: HomeAssistant,
+    uuid: str | None,
+    user_id: str,
+    others: list[ConfigSubentry],
+) -> dict[str, Any]:
     values: dict[str, Any] = dict(DEFAULTS)
     name = "Phone"
-    if phone := transmitters(hass).get(uuid.lower()):
-        # The Companion app names its entities after the phone.
-        prefix = phone.entity_id.split(".")[1].removesuffix("_ble_transmitter")
-        name = phone.name.removesuffix(" BLE transmitter")
+    for user in await ha_users(hass):
+        if user.id == user_id:
+            name = user.name.split()[0]
+    if uuid and (phone := transmitters(hass).get(uuid.lower())):
+        values[CONF_BEACON] = uuid
+        prefix = _prefix(phone.entity_id)
 
         tracker = f"device_tracker.{prefix}"
         if hass.states.get(tracker):
             values[CONF_TRACKER] = tracker
             if hass.states.get("zone.home"):
                 values[CONF_ZONE] = "zone.home"
-            for person in hass.states.async_all("person"):
-                if tracker in person.attributes.get("device_trackers", []):
-                    name = person.name
 
         for suffix in ("wi_fi_connection", "wifi_connection"):
             wifi = f"sensor.{prefix}_{suffix}"
@@ -77,8 +123,8 @@ async def suggestions(hass: HomeAssistant, uuid: str) -> dict[str, Any]:
     values[CONF_NAME] = name
 
     # A second person most likely uses the same door.
-    if entries := hass.config_entries.async_entries(DOMAIN):
-        conf = entries[0].options or entries[0].data
+    if others:
+        conf = others[0].data
         for key in (CONF_DOOR, CONF_LOCK):
             if conf.get(key):
                 values[key] = conf[key]

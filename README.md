@@ -3,7 +3,7 @@
 Home Assistant integration that unlocks the front door when your Android phone
 comes back, without relying on a GPS geofence to detect vertical movement.
 
-Status: 0.10.0, not yet tried against real hardware. Keep **dry run** on at first.
+Status: 0.11.0, not yet tried against real hardware. Keep **dry run** on at first.
 
 ## How it works
 
@@ -110,9 +110,20 @@ are true:
 | Leave without the door sensor reporting, stay in the zone | Home again, no unlock |
 | Same, but you go outside the zone | Unlocks |
 
-Each person has `sensor.home_or_away_<name>` with the detailed state, and
-`sensor.home_or_away_<name>_presence` for automations (a setup made before
-0.10 keeps `sensor.home_or_away` and `sensor.home_or_away_presence`):
+Each user gets two sensors, named after the person:
+
+- `sensor.thomas_presence`: Home, Nearby or Away. Use it in automations and on
+  dashboards.
+- `sensor.thomas_home_or_away`: the detailed state and diagnostics.
+
+To show "Thomas: Away", "Peter: Home" on a dashboard, add an *Entities* card:
+
+```yaml
+type: entities
+entities:
+  - sensor.thomas_presence
+  - sensor.peter_presence
+```
 
 | Presence | Detailed state |
 |---|---|
@@ -122,7 +133,7 @@ Each person has `sensor.home_or_away_<name>` with the detailed state, and
 
 ## Requirements
 
-- Home Assistant 2025.3 or newer.
+- Home Assistant 2025.4 or newer.
 - At least one Bluetooth receiver HA can use, for example a Shelly Gen2 or
   newer with the Bluetooth scanner set to *Active* in the Shelly integration.
 - The Home Assistant Companion app on Android.
@@ -148,6 +159,7 @@ With HACS:
    `https://github.com/ThomasHej/HomeOrAway` as type *Integration*.
 2. Download **Home Or Away** and restart Home Assistant.
 3. *Settings → Devices & services → Add integration → Home Or Away*.
+4. On the integration, press **Add person** for each user.
 
 Without HACS, copy `custom_components/home_or_away` into your HA
 `config/custom_components` folder, restart, and do step 3.
@@ -172,12 +184,12 @@ use your own automation:
 alias: Unlock when coming home
 triggers:
   - trigger: state
-    entity_id: sensor.home_or_away_anna_presence
+    entity_id: sensor.thomas_presence
     from: [nearby, away]
     to: home
 conditions:
   - condition: state
-    entity_id: sensor.home_or_away_anna_presence
+    entity_id: sensor.thomas_presence
     attribute: arrived_by
     state: bluetooth
 actions:
@@ -202,7 +214,7 @@ On a dashboard: *Edit → Add card*, search for **Home Or Away Diagnostics**.
 Reload the browser (or restart the app) if it is not listed after an update.
 In YAML it is `type: custom:home-or-away-diagnostics`.
 
-It shows the doors, lock, phone signal and receiver, transmitter, Wi-Fi, zone,
+Choose the user at the top of the card; it starts with yourself. It shows the doors, lock, phone signal and receiver, transmitter, Wi-Fi, zone,
 leaving countdown and the last door and return events, in English or Danish.
 Times in seconds move in steps of 5.
 
@@ -213,21 +225,15 @@ System → Logs* and load the full log. Search for `home_or_away`.
 
 ## Settings explained
 
-**Each person has their own setup**: add the integration once per phone, with
-its own settings, state and sensors. An administrator does the setup.
-
-Setup asks for the phone first and fills in what it can from it: name, location
-tracker, zone, Wi-Fi sensor and network, and notify service. Lock and door
-sensor are copied from the first person, or filled in if there is only one to
-choose.
+**Each Home Assistant user has one set of settings.** An administrator adds
+them: *Settings → Devices & services → Home Or Away → Add person*. Choose the
+user first; the next page is filled in from that user's phone (found through the
+Person linked to the user). Change them later with the cog next to the name, or
+through the *Settings* link on the diagnostics card.
 
 With two people, **either one opening the door** counts for both. If the other
 person is at home and their phone goes quiet for 30 s or more just after, it
 unlocks the door when heard again.
-
-Change settings under *Settings → Devices & services → Home Or Away*, then
-*Configure* on the person, or through the *Settings* link on the diagnostics
-card.
 
 ### Devices
 

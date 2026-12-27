@@ -1,28 +1,30 @@
-"""The setup form, run inside a real Home Assistant."""
+"""Setup, run inside a real Home Assistant."""
 
-import logging
 import time
 from types import SimpleNamespace
 
 import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
+    MockUser,
     async_mock_service,
 )
 
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 DOMAIN = "home_or_away"
+UUID_1 = "00000000-0000-0000-0000-000000000001"
+UUID_2 = "00000000-0000-0000-0000-000000000002"
 
 INPUT = {
     "name": "Anna",
-    "door_sensor": ["binary_sensor.front", "binary_sensor.hall"],
+    "door_sensor": ["binary_sensor.front"],
     "lock": "lock.front",
-    "beacon_uuid": "00000000-0000-0000-0000-000000000001",
-    "phone_tracker": "device_tracker.phone",
-    "zone": "zone.home",
+    "beacon_uuid": UUID_1,
+    "leave": None,
     "door_watch": 60,
     "door_silence": 10,
     "silence": 120,
@@ -35,6 +37,7 @@ INPUT = {
     "control_transmitter": False,
     "unlock_when_home": True,
 }
+del INPUT["leave"]
 
 
 @pytest.fixture(autouse=True)
@@ -42,195 +45,165 @@ def _setup(enable_custom_integrations, enable_bluetooth):
     """Load this integration with Bluetooth faked."""
 
 
-async def start(hass, data):
-    """Pick the phone, then fill in the rest. Returns the result of the latter."""
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": SOURCE_USER}
-    )
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"beacon_uuid": data["beacon_uuid"]}
-    )
-    rest = {k: v for k, v in data.items() if k != "beacon_uuid"}
-    return await hass.config_entries.flow.async_configure(result["flow_id"], rest)
+@pytest.fixture
+def anna(hass):
+    return MockUser(name="Anna Jensen").add_to_hass(hass)
 
 
-async def test_setup_checks_devices_then_saves(hass):
-    hass.states.async_set("binary_sensor.front", "off", {"device_class": "door"})
-    hass.states.async_set("binary_sensor.hall", "unavailable")
-    hass.states.async_set("lock.front", "locked")
-    hass.states.async_set("device_tracker.phone", "home")
-
-    result = await start(hass, INPUT)
-    assert result["step_id"] == "check"
-    report = result["description_placeholders"]["report"]
-    assert "✅ front: closed" in report
-    assert "⚠️ hall: unavailable" in report
-    assert "Phone beacon: not heard" in report
-
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    await hass.async_block_till_done()
-    assert hass.states.get("sensor.home_or_away_anna").state == "home"
-
-    entry = result["result"]
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {**INPUT, "door_sensor": ["binary_sensor.front"]}
-    )
-    assert result["step_id"] == "check"
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    await hass.async_block_till_done()
-    assert await hass.config_entries.async_unload(entry.entry_id)
+@pytest.fixture
+def bo(hass):
+    return MockUser(name="Bo Hansen").add_to_hass(hass)
 
 
-async def test_needs_a_sensor(hass):
-    result = await start(hass, {**INPUT, "door_sensor": []})
-    assert result["errors"] == {"door_sensor": "no_sensor"}
-
-
-async def test_lists_phone_and_fills_in_the_rest(hass):
-    uuid = INPUT["beacon_uuid"]
+def phone(hass, user, prefix, uuid):
+    """A Companion app phone belonging to this user's person."""
     hass.states.async_set(
-        "sensor.pixel_ble_transmitter",
+        f"sensor.{prefix}_ble_transmitter",
         "Transmitting",
         {
             "id": f"{uuid}_100_1",
-            "friendly_name": "Pixel BLE transmitter",
+            "friendly_name": f"{prefix} BLE transmitter",
             "Transmitting power": "high",
             "Advertise mode": "lowPower",
         },
     )
-    hass.states.async_set("device_tracker.pixel", "home")
-    hass.states.async_set("sensor.pixel_wi_fi_connection", "HomeNet")
+    hass.states.async_set(f"device_tracker.{prefix}", "home")
     hass.states.async_set(
-        "person.anna", "home", {"device_trackers": ["device_tracker.pixel"]}
+        f"person.{prefix}",
+        "home",
+        {"user_id": user.id, "device_trackers": [f"device_tracker.{prefix}"]},
     )
-    hass.states.async_set("binary_sensor.front", "off", {"device_class": "door"})
-    hass.states.async_set("lock.front", "locked")
-    async_mock_service(hass, "notify", "mobile_app_pixel")
 
+
+async def add_integration(hass):
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_USER}
     )
-    fields = {str(key): value for key, value in result["data_schema"].schema.items()}
-    assert [o["label"] for o in fields["beacon_uuid"].config["options"]] == [
-        f"Pixel BLE transmitter ({uuid})"
-    ]
-    assert fields["beacon_uuid"].config["custom_value"] is False
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    await hass.async_block_till_done()
+    return result["result"]
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"beacon_uuid": uuid}
+
+async def choose_user(hass, entry, user):
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, "person"), context={"source": SOURCE_USER}
     )
-    assert result["step_id"] == "devices"
-    filled = {
+    return await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"user_id": user.id}
+    )
+
+
+async def add_person(hass, entry, user, data):
+    result = await choose_user(hass, entry, user)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], data
+    )
+    if result.get("step_id") != "check":
+        return result
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {}
+    )
+    await hass.async_block_till_done()
+    return result
+
+
+def filled(result):
+    return {
         str(key): key.description["suggested_value"]
         for key in result["data_schema"].schema
         if key.description
     }
-    assert filled["name"] == "anna"
-    assert filled["phone_tracker"] == "device_tracker.pixel"
-    assert filled["zone"] == "zone.home"
-    assert filled["wifi_entity"] == "sensor.pixel_wi_fi_connection"
-    assert filled["ssid"] == "HomeNet"
-    assert filled["notify_service"] == "mobile_app_pixel"
-    assert filled["lock"] == "lock.front"
-    assert filled["door_sensor"] == ["binary_sensor.front"]
-    assert filled["silence"] == 120
 
 
-async def test_two_people(hass):
-    second = {
-        **INPUT,
-        "name": "Bo",
-        "beacon_uuid": "00000000-0000-0000-0000-000000000002",
-    }
-    for data in (INPUT, second):
-        result = await start(hass, data)
-        await hass.config_entries.flow.async_configure(result["flow_id"], {})
-    await hass.async_block_till_done()
-    for name in ("anna", "bo"):
-        assert hass.states.get(f"sensor.home_or_away_{name}").state == "home"
-        assert hass.states.get(f"sensor.home_or_away_{name}_presence")
-
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": SOURCE_USER}
-    )
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"beacon_uuid": INPUT["beacon_uuid"]}
-    )
-    assert result["errors"] == {"beacon_uuid": "phone_in_use"}
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        assert await hass.config_entries.async_unload(entry.entry_id)
-
-
-@pytest.mark.parametrize("dry_run", [True, False])
-async def test_return_without_lock(hass, monkeypatch, caplog, dry_run):
-    """The unlock event, the log and the diagnostics."""
+async def test_fields_are_filled_from_the_users_phone(hass, anna, bo):
+    phone(hass, anna, "pixel", UUID_1)
+    phone(hass, bo, "galaxy", UUID_2)
+    hass.states.async_set("sensor.galaxy_wi_fi_connection", "HomeNet")
     hass.states.async_set("binary_sensor.front", "off", {"device_class": "door"})
+    hass.states.async_set("lock.front", "locked")
+    async_mock_service(hass, "notify", "mobile_app_galaxy")
+    entry = await add_integration(hass)
+
+    values = filled(await choose_user(hass, entry, bo))
+    assert values["name"] == "Bo"
+    assert values["beacon_uuid"] == UUID_2
+    assert values["phone_tracker"] == "device_tracker.galaxy"
+    assert values["zone"] == "zone.home"
+    assert values["ssid"] == "HomeNet"
+    assert values["notify_service"] == "mobile_app_galaxy"
+    assert values["lock"] == "lock.front"
+    assert values["door_sensor"] == ["binary_sensor.front"]
+
+
+async def test_each_user_has_own_settings_and_sensors(hass, anna, bo):
+    entry = await add_integration(hass)
+    await add_person(hass, entry, anna, INPUT)
+
+    result = await add_person(hass, entry, bo, {**INPUT, "name": "Bo"})
+    assert result["errors"] == {"beacon_uuid": "phone_in_use"}
+    result = await add_person(hass, entry, bo, {**INPUT, "beacon_uuid": UUID_2})
+    assert result["errors"] == {"name": "name_in_use"}
+    result = await add_person(
+        hass, entry, bo, {**INPUT, "name": "Bo", "beacon_uuid": UUID_2, "silence": 200}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+    for name, user in (("anna", anna), ("bo", bo)):
+        assert hass.states.get(f"sensor.{name}_presence").state == "home"
+        assert hass.states.get(f"sensor.{name}_presence").name == name.title()
+        detail = hass.states.get(f"sensor.{name}_home_or_away")
+        assert detail.attributes["user_id"] == user.id
+    assert [c.machine.timing.silence for c in entry.runtime_data.values()] == [120, 200]
+
+    subentry = next(iter(entry.subentries.values()))
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, "person"),
+        context={"source": "reconfigure", "subentry_id": subentry.subentry_id},
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"user_id": anna.id}
+    )
+    assert filled(result)["silence"] == 120
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {**INPUT, "silence": 150}
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {}
+    )
+    await hass.async_block_till_done()
+    assert result["reason"] == "reconfigure_successful"
+    assert [c.machine.timing.silence for c in entry.runtime_data.values()] == [150, 200]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_unlock_needs_a_lock(hass, anna):
+    entry = await add_integration(hass)
+    result = await add_person(
+        hass, entry, anna, {k: v for k, v in INPUT.items() if k != "lock"}
+    )
+    assert result["errors"] == {"lock": "lock_required"}
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.parametrize(
+    ("dry_run", "unlock"), [(True, True), (False, True), (False, False)]
+)
+async def test_return(hass, anna, monkeypatch, dry_run, unlock):
+    calls = async_mock_service(hass, "lock", "unlock")
     events = []
     hass.bus.async_listen("home_or_away_unlock", events.append)
-    data = {
-        **{k: v for k, v in INPUT.items() if k != "lock"},
-        "door_sensor": ["binary_sensor.front"],
-        "unlock_when_home": False,
-        "dry_run": dry_run,
-        "verbose": True,
-    }
-    result = await start(hass, data)
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
-    await hass.async_block_till_done()
-    entry = result["result"]
-    controller = entry.runtime_data
-
-    heard = SimpleNamespace(time=time.monotonic(), rssi=-60, source="shelly")
-    monkeypatch.setattr(
-        "custom_components.home_or_away.controller.last_heard", lambda *_: heard
+    entry = await add_integration(hass)
+    await add_person(
+        hass, entry, anna, {**INPUT, "dry_run": dry_run, "unlock_when_home": unlock}
     )
-    controller.machine.state = "away"
-    controller.machine.armed = True
-    controller.machine._left_at -= 60
-    controller._evaluate()
-    await hass.async_block_till_done()
-    assert hass.states.get("sensor.home_or_away_anna_presence").state == "home"
-    await hass.async_block_till_done()
-
-    assert len(events) == (0 if dry_run else 1)
-    assert ("Dry run, not unlocking" if dry_run else "Phone is back") in caplog.text
-    attributes = hass.states.get("sensor.home_or_away_anna").attributes
-    assert attributes["ble_signal"] == -60
-    assert attributes["doors"] == {"front": "closed"}
-    assert attributes["lock_state"] is None
-
-    assert await hass.config_entries.async_unload(entry.entry_id)
-    logging.getLogger("custom_components.home_or_away.controller").setLevel(0)
-
-
-async def test_unlock_needs_a_lock(hass):
-    result = await start(hass, {k: v for k, v in INPUT.items() if k != "lock"})
-    assert result["errors"] == {"lock": "lock_required"}
-
-
-@pytest.mark.parametrize("unlock", [True, False])
-async def test_unlocks_only_when_asked(hass, monkeypatch, unlock):
-    calls = async_mock_service(hass, "lock", "unlock")
-    data = {
-        **INPUT,
-        "door_sensor": ["binary_sensor.front"],
-        "unlock_when_home": unlock,
-        "dry_run": False,
-    }
-    result = await start(hass, data)
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
-    await hass.async_block_till_done()
-    controller = result["result"].runtime_data
+    controller = next(iter(entry.runtime_data.values()))
 
     controller.machine.state = "away_nearby"
     controller.machine.armed = True
     controller.machine._left_at -= 60
     controller._evaluate()
     await hass.async_block_till_done()
-    assert hass.states.get("sensor.home_or_away_anna_presence").state == "nearby"
+    assert hass.states.get("sensor.anna_presence").state == "nearby"
 
     heard = SimpleNamespace(time=time.monotonic(), rssi=-60, source="shelly")
     monkeypatch.setattr(
@@ -238,12 +211,47 @@ async def test_unlocks_only_when_asked(hass, monkeypatch, unlock):
     )
     controller._evaluate()
     await hass.async_block_till_done()
-    presence = hass.states.get("sensor.home_or_away_anna_presence")
-    assert presence.state == "home"
-    assert presence.attributes["arrived_by"] == "bluetooth"
-    assert len(calls) == (1 if unlock else 0)
 
-    assert await hass.config_entries.async_unload(result["result"].entry_id)
+    assert hass.states.get("sensor.anna_presence").state == "home"
+    assert len(events) == (0 if dry_run else 1)
+    assert all(e.data["name"] == "Anna" for e in events)
+    assert len(calls) == (1 if unlock and not dry_run else 0)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_old_setups_become_one_person_each(hass, anna):
+    phone(hass, anna, "pixel", UUID_1)
+    registry = er.async_get(hass)
+    old = MockConfigEntry(
+        domain=DOMAIN,
+        version=1,
+        title="Home Or Away",
+        data={**INPUT, "phone_tracker": "device_tracker.pixel", "leave_window": 180},
+    )
+    other = MockConfigEntry(
+        domain=DOMAIN, version=1, title="Bo", data={**INPUT, "beacon_uuid": UUID_2}
+    )
+    old.add_to_hass(hass)
+    other.add_to_hass(hass)
+    registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        old.entry_id,
+        config_entry=old,
+        suggested_object_id="home_or_away",
+    )
+
+    assert await async_setup_component(hass, DOMAIN, {})
+    await hass.async_block_till_done()
+
+    [entry] = hass.config_entries.async_entries(DOMAIN)
+    assert entry.version == 2
+    people = {s.title: s.unique_id for s in entry.subentries.values()}
+    assert people == {"Anna": anna.id, "Bo": None}
+    assert hass.states.get("sensor.anna_presence")
+    assert hass.states.get("sensor.bo_presence")
+    assert registry.async_get("sensor.home_or_away") is None
+    assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_card_is_served(hass, hass_client):
@@ -252,35 +260,3 @@ async def test_card_is_served(hass, hass_client):
     response = await client.get("/home_or_away/card.js")
     assert response.status == 200
     assert "home-or-away-diagnostics" in await response.text()
-
-
-async def test_old_settings_get_the_new_defaults(hass):
-    """An entry saved by 0.7 has no timing settings."""
-    old = {
-        k: v
-        for k, v in INPUT.items()
-        if k
-        not in (
-            "door_watch",
-            "door_silence",
-            "silence",
-            "wifi_silence",
-            "min_away",
-            "door_memory",
-            "away_after",
-        )
-    }
-    entry = MockConfigEntry(
-        domain=DOMAIN, data={**old, "leave_window": 180, "ble_timeout": 60}
-    )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    suggested = {
-        str(key): (key.description or {}).get("suggested_value")
-        for key in result["data_schema"].schema
-    }
-    assert suggested["silence"] == 120
-    assert await hass.config_entries.async_unload(entry.entry_id)

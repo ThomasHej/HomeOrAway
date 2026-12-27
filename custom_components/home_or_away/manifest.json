@@ -18,5 +18,6 @@
   "integration_type": "service",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/ThomasHej/HomeOrAway/issues",
-  "version": "0.10.0"
+  "single_config_entry": true,
+  "version": "0.11.0"
 }

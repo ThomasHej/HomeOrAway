@@ -3,27 +3,36 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import MappingProxyType
 
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from .const import DOMAIN
+from .const import (
+    CONF_NAME,
+    CONF_TRACKER,
+    CONF_USER,
+    DOMAIN,
+    SUBENTRY_PERSON,
+)
 from .controller import Controller
+from .defaults import user_for_tracker
 
 PLATFORMS = [Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 CARD_URL = f"/{DOMAIN}/card.js"
 
-type HomeOrAwayEntry = ConfigEntry[Controller]
+# One controller per person, by subentry id.
+type HomeOrAwayEntry = ConfigEntry[dict[str, Controller]]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Serve the dashboard card and load it in the frontend."""
+    """Serve the dashboard card and convert old setups."""
     path = Path(__file__).parent / "frontend" / "card.js"
     await hass.http.async_register_static_paths(
         [StaticPathConfig(CARD_URL, str(path), False)]
@@ -34,21 +43,58 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         # The version in the URL makes browsers fetch an updated card.
         version = (await async_get_integration(hass, DOMAIN)).version
         add_extra_js_url(hass, f"{CARD_URL}?v={version}")
+    await _async_convert(hass)
     return True
 
 
+async def _async_convert(hass: HomeAssistant) -> None:
+    """Up to 0.10 every phone was an entry. Now it is a person in one entry."""
+    entries = hass.config_entries.async_entries(DOMAIN)
+    old = [entry for entry in entries if entry.version == 1]
+    if not old:
+        return
+    main = next((entry for entry in entries if entry.version > 1), old[0])
+    registry = er.async_get(hass)
+    for entry in old:
+        conf = dict(entry.options or entry.data)
+        user = await user_for_tracker(hass, conf.get(CONF_TRACKER))
+        title = user.name.split()[0] if user else entry.title
+        conf |= {CONF_NAME: title, CONF_USER: user.id if user else None}
+        for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+            registry.async_remove(entity.entity_id)
+        hass.config_entries.async_add_subentry(
+            main,
+            ConfigSubentry(
+                data=MappingProxyType(conf),
+                subentry_type=SUBENTRY_PERSON,
+                title=title,
+                unique_id=user.id if user else None,
+            ),
+        )
+        if entry is not main:
+            await hass.config_entries.async_remove(entry.entry_id)
+    hass.config_entries.async_update_entry(
+        main, title="Home Or Away", data={}, options={}, version=2
+    )
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: HomeOrAwayEntry) -> bool:
-    controller = Controller(hass, entry)
-    await controller.async_start()
-    entry.runtime_data = controller
+    controllers = {}
+    for subentry in entry.subentries.values():
+        controller = Controller(hass, subentry)
+        await controller.async_start()
+        controllers[subentry.subentry_id] = controller
+    entry.runtime_data = controllers
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Also fires when a person is added, changed or removed.
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: HomeOrAwayEntry) -> bool:
     if unloaded := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        entry.runtime_data.async_stop()
+        for controller in entry.runtime_data.values():
+            controller.async_stop()
     return unloaded
 
 

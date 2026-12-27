@@ -48,26 +48,44 @@ class HomeOrAwayDiagnostics extends HTMLElement {
   }
 
   set hass(hass) {
-    const html = this._render(hass);
-    // hass is set on every change anywhere in HA; only redraw when needed.
-    if (html !== this._html) {
-      this._html = html;
-      this.innerHTML = html;
-    }
+    this._hass = hass;
+    this._update();
   }
 
-  // One block for each person, or only the configured sensor.
-  _render(hass) {
+  _update() {
+    const hass = this._hass;
     const t = TEXT[hass.language] || TEXT.en;
-    const states = this._config.entity
-      ? [hass.states[this._config.entity]]
-      : Object.values(hass.states).filter((s) => s.attributes.unlock_on_return !== undefined);
-    const blocks = states.filter((s) => s?.attributes.doors).map((s) => this._person(hass, t, s));
-    const content = blocks.length
-      ? `${blocks.join('<hr style="margin:16px 0">')}
-      <div style="margin-top:12px;text-align:right"><a href="/config/integrations/integration/home_or_away" style="color:var(--primary-color)">${t.settings} ⚙</a></div>`
+    const people = Object.values(hass.states).filter(
+      (s) => s.attributes.unlock_on_return !== undefined);
+    // Chosen in the list, else set in the card's YAML, else yourself.
+    const shown =
+      people.find((s) => s.entity_id === this._selected) ||
+      people.find((s) => s.entity_id === this._config.entity) ||
+      people.find((s) => s.attributes.user_id === hass.user?.id) ||
+      people[0];
+    if (!this._body) {
+      this.innerHTML = `<ha-card header="Home Or Away"><div class="card-content">
+        <select style="width:100%;margin-bottom:12px;padding:6px;font:inherit;color:var(--primary-text-color);background:var(--card-background-color)"></select>
+        <div></div></div></ha-card>`;
+      this._list = this.querySelector("select");
+      this._body = this.querySelector("select + div");
+      this._list.addEventListener("change", () => {
+        this._selected = this._list.value;
+        this._update();
+      });
+    }
+    // Only redraw what changed: rebuilding an open list would close it.
+    const options = people
+      .map((s) => `<option value="${escape(s.entity_id)}">${escape(s.attributes.person)}</option>`)
+      .join("");
+    if (options !== this._options) this._list.innerHTML = this._options = options;
+    this._list.style.display = people.length ? "" : "none";
+    if (shown) this._list.value = shown.entity_id;
+    const body = shown?.attributes.doors
+      ? `${this._person(hass, t, shown)}
+        <div style="margin-top:12px;text-align:right"><a href="/config/integrations/integration/home_or_away" style="color:var(--primary-color)">${t.settings} ⚙</a></div>`
       : t.missing;
-    return `<ha-card header="Home Or Away"><div class="card-content">${content}</div></ha-card>`;
+    if (body !== this._html) this._body.innerHTML = this._html = body;
   }
 
   _person(hass, t, state) {
@@ -111,8 +129,7 @@ class HomeOrAwayDiagnostics extends HTMLElement {
       .map(([name, value]) =>
         `<tr><td style="padding:3px 12px 3px 0;color:var(--secondary-text-color)">${escape(name)}</td><td>${escape(value)}</td></tr>`)
       .join("");
-    return `<div style="font-weight:500;margin-bottom:8px">${escape(a.person)}</div>
-      <div style="display:flex;gap:12px;margin-bottom:12px">${top}</div>
+    return `<div style="display:flex;gap:12px;margin-bottom:12px">${top}</div>
       ${a.dry_run ? `<div style="margin-bottom:8px">(${t.dry})</div>` : ""}
       <table style="width:100%;border-collapse:collapse">${body}</table>`;
   }
