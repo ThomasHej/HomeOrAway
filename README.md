@@ -7,42 +7,105 @@ Status: 0.8.0, not yet tried against real hardware. Keep **dry run** on at first
 
 ## How it works
 
-The phone is "heard" when a Bluetooth receiver picks up its beacon, and
-"silent" for the time since it was last heard.
+There are three states: **Home**, **Nearby** (your phone is gone, but you are
+still in the area) and **Away**.
 
-| Change | When |
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> Home
+    Home --> Nearby : phone silent (10, 30 or 120 s)
+    Home --> Away : silent 30 s, outside zone, no home Wi-Fi
+    Nearby --> Away : outside zone, no home Wi-Fi
+    Away --> Nearby : back in zone, or Wi-Fi connects
+    Nearby --> Home : Bluetooth heard
+    Away --> Home : Bluetooth heard
+```
+
+Words used below (times are the defaults and can be changed):
+
+| Word | Meaning |
 |---|---|
-| Home → Nearby, quick | Within 60 s of the door opening, silent for 10 s |
-| Home → Nearby, slow | Silent for 120 s, **or** silent for 30 s after your Wi-Fi dropped |
-| Home or Nearby → Away | Outside the zone and silent for 30 s |
-| Away → Nearby | Entering the zone, or Wi-Fi connecting |
-| Nearby or Away → Home | Bluetooth heard at or above the signal setting |
+| Heard | A Bluetooth receiver picked up the phone within the last 10 s |
+| Silent 30 s | Not heard by any receiver for 30 s |
+| Door opened + silent 10 s | The silence **started** within 60 s of the door opening and has lasted 10 s. Meanwhile the detailed state shows *Leaving?* and Presence still shows *Home* |
+| Wi-Fi dropped | The phone **was** on your home Wi-Fi and then left it, around the time it went silent |
+| Outside zone | The phone's reported location is outside the zone |
+| Strong enough | At or above *Signal strength needed to count as home* |
 
-Only Bluetooth brings you Home. All times are settings.
+Pick the table that matches what you have set up.
 
-A return **unlocks** only if both are true:
+### 1. Bluetooth only
 
-- You were gone at least 30 s (counted from when the phone was last heard).
-- The door was opened within 5 minutes before the phone went silent, or you
-  left the zone.
+| From | What happens | To |
+|---|---|---|
+| Home | Door opened + silent 10 s | **Nearby** |
+| Home | Door opened, no 10 s silence starting within 60 s | Home |
+| Home | Silent 120 s, door or not | **Nearby** |
+| Home | Silent for less than 120 s without a door opening | Home |
+| Nearby | Heard, strong enough | **Home** |
+| Nearby | Heard, too weak | Nearby |
 
-Otherwise you simply become Home again.
+*Away* is never used.
 
-### With and without Wi-Fi and zone
+### 2. Bluetooth and Wi-Fi
 
-Both are optional.
+| From | What happens | To |
+|---|---|---|
+| Home | Door opened + silent 10 s (even if still on Wi-Fi) | **Nearby** |
+| Home | Wi-Fi dropped + silent 30 s | **Nearby** |
+| Home | Silent 120 s (even if still on Wi-Fi) | **Nearby** |
+| Home | Wi-Fi dropped, but Bluetooth still heard | Home |
+| Nearby | Heard, strong enough | **Home** |
+| Nearby | Wi-Fi connects, Bluetooth not heard | Nearby |
 
-| Change | Wi-Fi and zone | No Wi-Fi | No zone | Neither |
-|---|---|---|---|---|
-| Quick leave (door + 10 s) | yes | yes | yes | yes |
-| Slow leave, 120 s | yes | yes | yes | yes |
-| Leave after 30 s | Wi-Fi drop or outside zone | outside zone | Wi-Fi drop | no |
-| Away state | yes | yes | never | never |
-| Away → Nearby | zone or Wi-Fi | zone | not used | not used |
-| Unlock on return | yes | yes | yes | yes |
+*Away* is never used.
 
-Without a zone you go between Home and Nearby only. Without a zone, a departure
-without a door event never unlocks.
+### 3. Bluetooth, Wi-Fi and zone
+
+| From | What happens | To |
+|---|---|---|
+| Home | Silent 30 s + not on Wi-Fi + outside zone | **Away** |
+| Home | Door opened + silent 10 s | **Nearby** |
+| Home | Wi-Fi dropped + silent 30 s, inside zone | **Nearby** |
+| Home | Silent 120 s, inside zone or still on Wi-Fi | **Nearby** |
+| Home | Outside zone, but Bluetooth still heard (GPS error) | Home |
+| Nearby | Outside zone + not on Wi-Fi + silent 30 s | **Away** |
+| Nearby | Heard, strong enough | **Home** |
+| Away | Back inside the zone, or Wi-Fi connects | **Nearby** |
+| Away | Heard, strong enough | **Home** |
+
+### 4. Bluetooth and zone
+
+| From | What happens | To |
+|---|---|---|
+| Home | Silent 30 s + outside zone | **Away** |
+| Home | Door opened + silent 10 s | **Nearby** |
+| Home | Silent 120 s, inside zone | **Nearby** |
+| Home | Outside zone, but Bluetooth still heard (GPS error) | Home |
+| Nearby | Outside zone + silent 30 s | **Away** |
+| Nearby | Heard, strong enough | **Home** |
+| Away | Back inside the zone | **Nearby** |
+| Away | Heard, strong enough | **Home** |
+
+If the phone reports no position, tables 3 and 4 behave like 2 and 1.
+
+### When coming Home unlocks
+
+Becoming *Home* and unlocking are not the same. The door unlocks only if **both**
+are true:
+
+1. At least 30 s passed since the phone was last heard before it left.
+2. It was a real departure: the door was opened in the 5 minutes before the
+   phone went silent (or up to 30 s after), **or** you went outside the zone.
+
+| Example | Result |
+|---|---|
+| Open door, walk out, return after 10 minutes | Unlocks |
+| Open door for a delivery, phone silent for 15 s | Home again, no unlock |
+| Phone sleeps at night for 5 minutes | Nearby, then Home, no unlock |
+| Leave without the door sensor reporting, stay in the zone | Home again, no unlock |
+| Same, but you go outside the zone | Unlocks |
 
 The detailed state is shown in `sensor.home_or_away`. For automations there is
 also `sensor.home_or_away_presence`:
