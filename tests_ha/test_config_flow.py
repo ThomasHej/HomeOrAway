@@ -176,6 +176,27 @@ async def test_each_user_has_own_settings_and_sensors(hass, anna, bo):
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+async def test_a_setup_can_be_deleted(hass, anna, bo):
+    entry = await add_integration(hass)
+    await add_person(hass, entry, anna, INPUT)
+    await add_person(hass, entry, bo, {**INPUT, "name": "Bo", "beacon_uuid": UUID_2})
+    first = next(iter(entry.subentries))
+
+    assert hass.config_entries.async_remove_subentry(entry, first)
+    await hass.async_block_till_done()
+
+    registry = er.async_get(hass)
+    for sensor in ("sensor.anna_presence", "sensor.anna_home_or_away"):
+        assert hass.states.get(sensor) is None
+        assert registry.async_get(sensor) is None
+    assert hass.states.get("sensor.bo_presence").state == "home"
+    assert len(entry.runtime_data) == 1
+    # The user is free to be set up again.
+    result = await add_person(hass, entry, anna, INPUT)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
 async def test_unlock_needs_a_lock(hass, anna):
     entry = await add_integration(hass)
     result = await add_person(

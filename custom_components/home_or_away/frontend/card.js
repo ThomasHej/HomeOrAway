@@ -7,7 +7,9 @@ const TEXT = {
     leaving: "Leaving time left", lastDoor: "Door last opened", lastReturn: "Last return",
     yes: "yes", no: "no", unused: "not used", never: "never", dry: "dry run",
     connected: "connected", disconnected: "not connected", open: "open", closed: "closed",
-    missing: "Home Or Away is not set up.",
+    notSetUp: "not set up", missing: "Home Or Away is not set up.",
+    howTo: (name) => `${name} has no setup yet. An administrator creates it: open Home Or Away below, press "Add person" and choose ${name}.`,
+    open: "Open Home Or Away",
     presence: "Presence", detail: "Detailed state", noPosition: "unknown: the phone tracker has no position",
     home: "Home", nearby: "Nearby", away: "Away", leaving_: "Leaving?", away_nearby: "Away, nearby",
     results: {},
@@ -20,7 +22,9 @@ const TEXT = {
     yes: "ja", no: "nej", unused: "bruges ikke", never: "aldrig", dry: "testtilstand",
     connected: "forbundet", disconnected: "ikke forbundet", open: "åben", closed: "lukket",
     locked: "låst", unlocked: "ulåst",
-    missing: "Home Or Away er ikke sat op.",
+    notSetUp: "ikke sat op", missing: "Home Or Away er ikke sat op.",
+    howTo: (name) => `${name} er ikke sat op endnu. En administrator opretter det: åbn Home Or Away herunder, tryk på "Add person" og vælg ${name}.`,
+    open: "Åbn Home Or Away",
     presence: "Tilstedeværelse", detail: "Detaljeret status", noPosition: "ukendt: telefonens tracker har ingen position",
     home: "Hjemme", nearby: "I nærheden", away: "Ude", leaving_: "På vej ud?", away_nearby: "Ude, i nærheden",
     results: {
@@ -57,12 +61,24 @@ class HomeOrAwayDiagnostics extends HTMLElement {
     const t = TEXT[hass.language] || TEXT.en;
     const people = Object.values(hass.states).filter(
       (s) => s.attributes.unlock_on_return !== undefined);
+    // Users without a setup are known from the Person linked to them.
+    const set = new Set(people.map((s) => s.attributes.user_id));
+    const unset = Object.values(hass.states)
+      .filter((s) => s.entity_id.startsWith("person.") && s.attributes.user_id && !set.has(s.attributes.user_id))
+      .map((s) => ({ id: s.attributes.user_id, name: s.attributes.friendly_name }));
+    if (hass.user && !set.has(hass.user.id) && !unset.some((u) => u.id === hass.user.id)) {
+      unset.push({ id: hass.user.id, name: hass.user.name });
+    }
+    const entries = [
+      ...people.map((s) => ({ key: s.entity_id, name: s.attributes.person, user: s.attributes.user_id, state: s })),
+      ...unset.map((u) => ({ key: `user:${u.id}`, name: u.name, user: u.id })),
+    ];
     // Chosen in the list, else set in the card's YAML, else yourself.
     const shown =
-      people.find((s) => s.entity_id === this._selected) ||
-      people.find((s) => s.entity_id === this._config.entity) ||
-      people.find((s) => s.attributes.user_id === hass.user?.id) ||
-      people[0];
+      entries.find((e) => e.key === this._selected) ||
+      entries.find((e) => e.key === this._config.entity) ||
+      entries.find((e) => e.user === hass.user?.id) ||
+      entries[0];
     if (!this._body) {
       this.innerHTML = `<ha-card header="Home Or Away"><div class="card-content">
         <select style="width:100%;margin-bottom:12px;padding:6px;font:inherit;color:var(--primary-text-color);background:var(--card-background-color)"></select>
@@ -75,16 +91,17 @@ class HomeOrAwayDiagnostics extends HTMLElement {
       });
     }
     // Only redraw what changed: rebuilding an open list would close it.
-    const options = people
-      .map((s) => `<option value="${escape(s.entity_id)}">${escape(s.attributes.person)}</option>`)
+    const options = entries
+      .map((e) => `<option value="${escape(e.key)}">${escape(e.name)}${e.state ? "" : ` (${t.notSetUp})`}</option>`)
       .join("");
     if (options !== this._options) this._list.innerHTML = this._options = options;
-    this._list.style.display = people.length ? "" : "none";
-    if (shown) this._list.value = shown.entity_id;
-    const body = shown?.attributes.doors
-      ? `${this._person(hass, t, shown)}
-        <div style="margin-top:12px;text-align:right"><a href="/config/integrations/integration/home_or_away" style="color:var(--primary-color)">${t.settings} ⚙</a></div>`
-      : t.missing;
+    this._list.style.display = entries.length ? "" : "none";
+    if (shown) this._list.value = shown.key;
+    const link = (text) =>
+      `<div style="margin-top:12px;text-align:right"><a href="/config/integrations/integration/home_or_away" style="color:var(--primary-color)">${text}</a></div>`;
+    const body = shown?.state?.attributes.doors
+      ? this._person(hass, t, shown.state) + link(`${t.settings} ⚙`)
+      : shown ? `<div>${escape(t.howTo(shown.name))}</div>${link(t.open)}` : t.missing;
     if (body !== this._html) this._body.innerHTML = this._html = body;
   }
 

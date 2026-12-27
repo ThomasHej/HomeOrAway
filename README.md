@@ -3,7 +3,7 @@
 Home Assistant integration that unlocks the front door when your Android phone
 comes back, without relying on a GPS geofence to detect vertical movement.
 
-Status: 0.11.0, not yet tried against real hardware. Keep **dry run** on at first.
+Status: 0.12.0, not yet tried against real hardware. Keep **dry run** on at first.
 
 ## How it works
 
@@ -230,6 +230,9 @@ them: *Settings → Devices & services → Home Or Away → Add person*. Choose 
 user first; the next page is filled in from that user's phone (found through the
 Person linked to the user). Change them later with the cog next to the name, or
 through the *Settings* link on the diagnostics card.
+
+To **delete** someone's setup, use the menu (⋮) next to the name and choose
+*Delete*. Their two sensors are removed; other people are not affected.
 
 With two people, **either one opening the door** counts for both. If the other
 person is at home and their phone goes quiet for 30 s or more just after, it
