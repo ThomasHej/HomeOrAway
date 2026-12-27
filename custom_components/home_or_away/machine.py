@@ -10,6 +10,8 @@ AWAY_NEARBY = "away_nearby"
 AWAY = "away"
 
 STATES = [HOME, LEAVING, AWAY_NEARBY, AWAY]
+# Leaving still counts as home: the phone has not disappeared yet.
+PRESENCE = {HOME: "home", LEAVING: "home", AWAY_NEARBY: "nearby", AWAY: "away"}
 
 # A door event can arrive a little after the phone has already gone quiet.
 DOOR_DELAY = 30

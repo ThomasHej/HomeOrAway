@@ -2,6 +2,7 @@
 
 DOMAIN = "home_or_away"
 
+CONF_NAME = "name"
 CONF_DOOR = "door_sensor"
 CONF_LOCK = "lock"
 CONF_BEACON = "beacon_uuid"

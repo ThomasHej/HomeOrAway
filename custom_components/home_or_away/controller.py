@@ -45,16 +45,29 @@ from .const import (
     DOMAIN,
     EVENT_UNLOCK,
 )
-from .machine import AWAY, HOME, LEAVING, Machine, Timing
+from .machine import AWAY, HOME, LEAVING, PRESENCE, Machine, Timing
 
 _LOGGER = logging.getLogger(__name__)
+# The entries that have asked for verbose logging.
+_VERBOSE: set[str] = set()
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
+
+
+class _Named(logging.LoggerAdapter):
+    """Say whose phone a log line is about."""
+
+    def process(self, msg, kwargs):
+        return f"[{self.extra['name']}] {msg}", kwargs
 
 
 class Controller:
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
+        self.name = entry.title
+        self.entry_id = entry.entry_id
+        self.signal = f"{SIGNAL_UPDATE}_{entry.entry_id}"
+        self._log = _Named(_LOGGER, {"name": entry.title})
         # The options form omits cleared optional fields, so it replaces the data.
         self.conf = {**DEFAULTS, **(entry.options or entry.data)}
         self._beacon = UUID(self.conf[CONF_BEACON]).bytes
@@ -78,7 +91,9 @@ class Controller:
 
     async def async_start(self) -> None:
         # HA only records warnings by default, so verbose mode lowers our level.
-        _LOGGER.setLevel(logging.DEBUG if self.conf[CONF_VERBOSE] else logging.NOTSET)
+        if self.conf[CONF_VERBOSE]:
+            _VERBOSE.add(self.entry_id)
+            _LOGGER.setLevel(logging.DEBUG)
         saved = await self._store.async_load() or {}
         now = time.monotonic()
         self.machine = Machine(
@@ -128,7 +143,7 @@ class Controller:
         )
         if self.machine.state != AWAY:
             self._set_transmitter(True)
-        _LOGGER.debug(
+        self._log.debug(
             "Started in state %s, dry run %s",
             self.machine.state,
             self.conf[CONF_DRY_RUN],
@@ -136,6 +151,9 @@ class Controller:
 
     @callback
     def async_stop(self) -> None:
+        _VERBOSE.discard(self.entry_id)
+        if not _VERBOSE:
+            _LOGGER.setLevel(logging.NOTSET)
         while self._unsubs:
             self._unsubs.pop()()
         # Never leave the phone silent with nothing left to wake it.
@@ -197,7 +215,7 @@ class Controller:
             self.last_door_result = "ignored, phone not heard"
         else:
             self.last_door_result = "ignored, already away"
-        _LOGGER.debug(
+        self._log.debug(
             "Door %s opened: %s", event.data["entity_id"], self.last_door_result
         )
         self._evaluate()
@@ -239,7 +257,7 @@ class Controller:
             self.last_unlock = dt_util.utcnow().isoformat()
             self.hass.async_create_task(self._async_unlock(self.rssi))
         if before != after:
-            _LOGGER.info("State changed from %s to %s", before, after)
+            self._log.info("State changed from %s to %s", before, after)
             if after == AWAY:
                 self._set_transmitter(False)
             elif before == AWAY:
@@ -260,7 +278,7 @@ class Controller:
         shown = (after, self.diagnostics(now))
         if shown != self._shown:
             self._shown = shown
-            async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+            async_dispatcher_send(self.hass, self.signal)
 
     def _receiver(self) -> str | None:
         if self._heard is None:
@@ -294,6 +312,9 @@ class Controller:
         wifi = self.conf.get(CONF_WIFI)
         phone = transmitters(self.hass).get(self.conf[CONF_BEACON].lower())
         return {
+            "person": self.name,
+            "presence": PRESENCE[self.machine.state],
+            "entry_id": self.entry_id,
             "ble_heard": self.ble_present,
             "ble_signal": self.rssi,
             "ble_min_signal": self.conf[CONF_MIN_RSSI],
@@ -321,7 +342,7 @@ class Controller:
         }
 
     def _log_changes(self, now: float) -> None:
-        if not _LOGGER.isEnabledFor(logging.DEBUG):
+        if not self._log.isEnabledFor(logging.DEBUG):
             return
         values = {
             "state": self.machine.state,
@@ -331,32 +352,35 @@ class Controller:
         }
         for name, value in values.items():
             if self._logged.get(name) != value:
-                _LOGGER.debug("%s: %s -> %s", name, self._logged.get(name), value)
+                self._log.debug("%s: %s -> %s", name, self._logged.get(name), value)
         self._logged = values
         if self.ble_present and now >= self._next_signal_log:
             self._next_signal_log = now + 10
-            _LOGGER.debug("Signal %s dBm from %s", self.rssi, self._receiver())
+            self._log.debug("Signal %s dBm from %s", self.rssi, self._receiver())
 
     async def _async_unlock(self, rssi: int) -> None:
         if self.conf[CONF_DRY_RUN]:
-            _LOGGER.debug("Dry run, not unlocking (signal %s dBm)", rssi)
+            self._log.debug("Dry run, not unlocking (signal %s dBm)", rssi)
             what = "would unlock now" if self.conf[CONF_UNLOCK] else "phone is back"
             await self._async_notify(f"Dry run: {what} (signal {rssi} dBm)")
             return
-        _LOGGER.debug("Phone is back (signal %s dBm)", rssi)
+        self._log.debug("Phone is back (signal %s dBm)", rssi)
         # For your own automations. Not sent during dry run.
-        self.hass.bus.async_fire(EVENT_UNLOCK, {"rssi": rssi})
+        self.hass.bus.async_fire(
+            EVENT_UNLOCK,
+            {"name": self.name, "entry_id": self.entry_id, "rssi": rssi},
+        )
         lock = self.conf.get(CONF_LOCK)
         if not (self.conf[CONF_UNLOCK] and lock):
             await self._async_notify("Phone is back")
             return
-        _LOGGER.debug("Unlocking %s", lock)
+        self._log.debug("Unlocking %s", lock)
         try:
             await self.hass.services.async_call(
                 "lock", "unlock", {"entity_id": lock}, blocking=True
             )
         except Exception:  # the user must hear about any failure
-            _LOGGER.exception("Unlocking failed")
+            self._log.exception("Unlocking failed")
             await self._async_notify("Could not unlock the door")
         else:
             await self._async_notify("Door unlocked")
@@ -382,4 +406,4 @@ class Controller:
                 "notify", service.removeprefix("notify."), payload, blocking=True
             )
         except Exception:
-            _LOGGER.exception("Notification through %s failed", service)
+            self._log.exception("Notification through %s failed", service)

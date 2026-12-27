@@ -2,11 +2,24 @@
   "config": {
     "step": {
       "user": {
-        "title": "Home Or Away",
+        "title": "Whose phone?",
+        "description": "Each person has their own setup. Pick the phone first; the next page is filled in from it.",
+        "data": {
+          "beacon_uuid": "Phone"
+        },
+        "data_description": {
+          "beacon_uuid": "Pick your phone. Not listed? In the Home Assistant app: Settings, Companion app, Manage sensors, BLE Transmitter. Turn it on, set advertise mode to low latency, wait a minute and open this form again. If no phone is found, you can type the UUID."
+        }
+      },
+      "check": {
+        "title": "Device check",
+        "description": "{report}\n\nSubmit to save. Battery sensors only report when something happens, so an old time can be normal. Open the door and start again to test one."
+      },
+      "devices": {
+        "title": "Devices and settings",
         "data": {
           "door_sensor": "Door sensor(s): any of them opening counts",
           "lock": "Lock (optional)",
-          "beacon_uuid": "Phone",
           "phone_tracker": "Phone location (optional)",
           "zone": "Geofence zone (optional)",
           "wifi_entity": "Wi-Fi entity (optional)",
@@ -23,12 +36,12 @@
           "wifi_silence": "Silence with Wi-Fi lost or outside zone",
           "min_away": "Shortest absence that unlocks",
           "door_memory": "Door opening remembered for",
-          "away_after": "Away without location: silence"
+          "away_after": "Away without location: silence",
+          "name": "Name"
         },
         "data_description": {
           "door_sensor": "Tells that the door was opened, which starts the check for you leaving. Pick any door contact sensor, your lock's own door sensor, or both. With several, any of them opening counts.",
           "lock": "Optional, but required for Unlock when coming home. It is only unlocked if that setting is on.",
-          "beacon_uuid": "Pick your phone. Not listed? In the Home Assistant app: Settings, Companion app, Manage sensors, BLE Transmitter. Turn it on, set advertise mode to low latency, wait a minute and open this form again. If no phone is found, you can type the UUID.",
           "phone_tracker": "Optional and not needed to unlock. The Companion app's device_tracker for your phone; it must show a position (in the app, allow location all the time and turn on background location). Required to turn the transmitter off while away.",
           "zone": "Optional, used with the phone location. Zones are created under Settings, Areas, labels & zones. About 100 m radius is the smallest that works reliably.",
           "wifi_entity": "Optional, only used to see you leave or to notice you are home; it never unlocks. Use a router's device_tracker for the phone, or the phone's Wi-Fi connection sensor together with the name below.",
@@ -36,7 +49,7 @@
           "notify_service": "Optional. Where to send messages, such as dry run results and failed unlocks. For the Companion app it is mobile_app_ followed by the phone's name; see Developer tools, Actions, search for notify.",
           "min_rssi": "How strong the phone's Bluetooth signal must be before you count as home again. -100 accepts any strength; -80 requires a stronger signal, so you must be closer. It does not affect detecting that you leave. The diagnostics card shows your signal.",
           "dry_run": "Keep on while testing. Nothing is unlocked and no unlock event is sent; you only get a message and a log entry.",
-          "control_transmitter": "Saves a little phone battery by switching the transmitter off outside the zone. Needs phone location, zone and notify service. If the message to turn it on again is lost, you are locked out.",
+          "control_transmitter": "Saves a little phone battery by switching the transmitter off outside the zone. Needs phone location, zone and notify service. If the message to turn it on again when you come back into the zone is missed, unlocking will not work until the transmitter is turned on.",
           "verbose": "Writes door openings, state changes, signal strength and unlock decisions to the Home Assistant log. Turn off when you are done testing.",
           "unlock_when_home": "Unlock the lock above when your phone is heard again (never because of Wi-Fi). Leave off to use your own automation on sensor.home_or_away_presence. Needs a lock.",
           "door_watch": "After the door opens you are watched this long for a quick leave.",
@@ -45,13 +58,10 @@
           "wifi_silence": "Shorter wait when your home Wi-Fi is also lost, or you are outside the zone.",
           "min_away": "You must have been gone this long for your return to unlock.",
           "door_memory": "Returns only unlock if the door was opened this long or less before the phone went silent.",
-          "away_after": "Used when the phone's location is unknown: silent this long, and not on home Wi-Fi, changes Nearby to Away. Does not by itself make a return unlock."
+          "away_after": "Used when the phone's location is unknown: silent this long, and not on home Wi-Fi, changes Nearby to Away. Does not by itself make a return unlock.",
+          "name": "Whose phone this is. Used in the sensor names and on the card."
         },
-        "description": "One phone and one set of settings for the whole Home Assistant installation. The (?) at the top opens the full explanation."
-      },
-      "check": {
-        "title": "Device check",
-        "description": "{report}\n\nSubmit to save. Battery sensors only report when something happens, so an old time can be normal. Open the door and start again to test one."
+        "description": "Filled in from the phone where possible. These settings are for one phone. Add the integration again for each further person. The (?) at the top opens the full explanation."
       }
     },
     "error": {
@@ -62,10 +72,8 @@
       "lock_required": "Choose a lock, or turn off Unlock when coming home",
       "ssid_required": "Choose your Wi-Fi name; the Wi-Fi entity is a network name sensor",
       "longer_than_silence": "Cannot be longer than the slow leave silence",
-      "shorter_than_silence": "Cannot be shorter than the slow leave silence"
-    },
-    "abort": {
-      "single_instance_allowed": "Already set up"
+      "shorter_than_silence": "Cannot be shorter than the slow leave silence",
+      "phone_in_use": "This phone is already set up"
     }
   },
   "options": {
@@ -92,7 +100,8 @@
           "wifi_silence": "Silence with Wi-Fi lost or outside zone",
           "min_away": "Shortest absence that unlocks",
           "door_memory": "Door opening remembered for",
-          "away_after": "Away without location: silence"
+          "away_after": "Away without location: silence",
+          "name": "Name"
         },
         "data_description": {
           "door_sensor": "Tells that the door was opened, which starts the check for you leaving. Pick any door contact sensor, your lock's own door sensor, or both. With several, any of them opening counts.",
@@ -105,7 +114,7 @@
           "notify_service": "Optional. Where to send messages, such as dry run results and failed unlocks. For the Companion app it is mobile_app_ followed by the phone's name; see Developer tools, Actions, search for notify.",
           "min_rssi": "How strong the phone's Bluetooth signal must be before you count as home again. -100 accepts any strength; -80 requires a stronger signal, so you must be closer. It does not affect detecting that you leave. The diagnostics card shows your signal.",
           "dry_run": "Keep on while testing. Nothing is unlocked and no unlock event is sent; you only get a message and a log entry.",
-          "control_transmitter": "Saves a little phone battery by switching the transmitter off outside the zone. Needs phone location, zone and notify service. If the message to turn it on again is lost, you are locked out.",
+          "control_transmitter": "Saves a little phone battery by switching the transmitter off outside the zone. Needs phone location, zone and notify service. If the message to turn it on again when you come back into the zone is missed, unlocking will not work until the transmitter is turned on.",
           "verbose": "Writes door openings, state changes, signal strength and unlock decisions to the Home Assistant log. Turn off when you are done testing.",
           "unlock_when_home": "Unlock the lock above when your phone is heard again (never because of Wi-Fi). Leave off to use your own automation on sensor.home_or_away_presence. Needs a lock.",
           "door_watch": "After the door opens you are watched this long for a quick leave.",
@@ -114,9 +123,10 @@
           "wifi_silence": "Shorter wait when your home Wi-Fi is also lost, or you are outside the zone.",
           "min_away": "You must have been gone this long for your return to unlock.",
           "door_memory": "Returns only unlock if the door was opened this long or less before the phone went silent.",
-          "away_after": "Used when the phone's location is unknown: silent this long, and not on home Wi-Fi, changes Nearby to Away. Does not by itself make a return unlock."
+          "away_after": "Used when the phone's location is unknown: silent this long, and not on home Wi-Fi, changes Nearby to Away. Does not by itself make a return unlock.",
+          "name": "Whose phone this is. Used in the sensor names and on the card."
         },
-        "description": "One phone and one set of settings for the whole Home Assistant installation. The (?) at the top opens the full explanation."
+        "description": "These settings are for one phone. Add the integration again for each further person. The (?) at the top opens the full explanation."
       },
       "check": {
         "title": "Device check",
@@ -131,7 +141,8 @@
       "lock_required": "Choose a lock, or turn off Unlock when coming home",
       "ssid_required": "Choose your Wi-Fi name; the Wi-Fi entity is a network name sensor",
       "longer_than_silence": "Cannot be longer than the slow leave silence",
-      "shorter_than_silence": "Cannot be shorter than the slow leave silence"
+      "shorter_than_silence": "Cannot be shorter than the slow leave silence",
+      "phone_in_use": "This phone is already set up"
     }
   },
   "entity": {

@@ -1,6 +1,4 @@
 // "Home Or Away Diagnostics": the live state of everything the integration uses.
-const ENTITY = "sensor.home_or_away";
-
 const TEXT = {
   en: {
     door: "Door", lock: "Lock", heard: "Phone heard", signal: "Signal (needed for home)", armed: "Will unlock on return", settings: "Settings",
@@ -58,12 +56,21 @@ class HomeOrAwayDiagnostics extends HTMLElement {
     }
   }
 
+  // One block for each person, or only the configured sensor.
   _render(hass) {
     const t = TEXT[hass.language] || TEXT.en;
-    const state = hass.states[this._config.entity || ENTITY];
-    if (!state || !state.attributes.doors) {
-      return `<ha-card header="Home Or Away"><div class="card-content">${t.missing}</div></ha-card>`;
-    }
+    const states = this._config.entity
+      ? [hass.states[this._config.entity]]
+      : Object.values(hass.states).filter((s) => s.attributes.unlock_on_return !== undefined);
+    const blocks = states.filter((s) => s?.attributes.doors).map((s) => this._person(hass, t, s));
+    const content = blocks.length
+      ? `${blocks.join('<hr style="margin:16px 0">')}
+      <div style="margin-top:12px;text-align:right"><a href="/config/integrations/integration/home_or_away" style="color:var(--primary-color)">${t.settings} ⚙</a></div>`
+      : t.missing;
+    return `<ha-card header="Home Or Away"><div class="card-content">${content}</div></ha-card>`;
+  }
+
+  _person(hass, t, state) {
     const a = state.attributes;
     const or = (value, fallback = "-") => value ?? fallback;
     const word = (value) => t[value] || value;
@@ -94,7 +101,7 @@ class HomeOrAwayDiagnostics extends HTMLElement {
       [t.lastReturn, ago(a.last_unlock)],
       [t.armed, a.unlock_on_return ? t.yes : t.no],
     ];
-    const presence = hass.states["sensor.home_or_away_presence"]?.state;
+    const presence = a.presence;
     const detail = state.state === "leaving" ? t.leaving_ : t[state.state] || state.state;
     const top = [[t.presence, t[presence] || presence || "-"], [t.detail, detail]]
       .map(([name, value]) =>
@@ -104,11 +111,10 @@ class HomeOrAwayDiagnostics extends HTMLElement {
       .map(([name, value]) =>
         `<tr><td style="padding:3px 12px 3px 0;color:var(--secondary-text-color)">${escape(name)}</td><td>${escape(value)}</td></tr>`)
       .join("");
-    return `<ha-card header="Home Or Away"><div class="card-content">
+    return `<div style="font-weight:500;margin-bottom:8px">${escape(a.person)}</div>
       <div style="display:flex;gap:12px;margin-bottom:12px">${top}</div>
       ${a.dry_run ? `<div style="margin-bottom:8px">(${t.dry})</div>` : ""}
-      <table style="width:100%;border-collapse:collapse">${body}</table>
-      <div style="margin-top:12px;text-align:right"><a href="/config/integrations/integration/home_or_away" style="color:var(--primary-color)">${t.settings} ⚙</a></div></div></ha-card>`;
+      <table style="width:100%;border-collapse:collapse">${body}</table>`;
   }
 }
 

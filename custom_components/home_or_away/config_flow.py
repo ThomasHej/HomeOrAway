@@ -30,6 +30,7 @@ from .const import (
     CONF_DRY_RUN,
     CONF_LOCK,
     CONF_MIN_RSSI,
+    CONF_NAME,
     CONF_NOTIFY,
     CONF_SSID,
     CONF_TRACKER,
@@ -41,6 +42,7 @@ from .const import (
     DEFAULTS,
     DOMAIN,
 )
+from .defaults import DOOR_CLASSES, suggestions
 from .status import report
 from .wifi import recent_networks
 
@@ -91,10 +93,11 @@ def _schema(
 ) -> vol.Schema:
     return vol.Schema(
         {
+            vol.Required(CONF_NAME): str,
             vol.Required(CONF_DOOR): selector.EntitySelector(
                 selector.EntitySelectorConfig(
                     domain="binary_sensor",
-                    device_class=["door", "window", "opening", "garage_door"],
+                    device_class=DOOR_CLASSES,
                     multiple=True,
                 )
             ),
@@ -111,7 +114,17 @@ def _schema(
                     mode=selector.SelectSelectorMode.DROPDOWN,
                 )
             ),
-            vol.Optional(CONF_NOTIFY): str,
+            vol.Optional(CONF_NOTIFY): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=sorted(
+                        name
+                        for name in hass.services.async_services().get("notify", {})
+                        if name.startswith("mobile_app_")
+                    ),
+                    custom_value=True,
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
             vol.Required(CONF_DOOR_WATCH): _number(20, 600, "s"),
             vol.Required(CONF_DOOR_SILENCE): _number(5, 60, "s"),
             vol.Required(CONF_SILENCE): _number(30, 900, "s"),
@@ -125,12 +138,6 @@ def _schema(
             vol.Required(CONF_VERBOSE, default=False): bool,
         }
     )
-
-
-def _suggested(hass: HomeAssistant) -> dict[str, Any]:
-    """Defaults, with the phone filled in when there is only one."""
-    phones = list(transmitters(hass))
-    return {**DEFAULTS, **({CONF_BEACON: phones[0]} if len(phones) == 1 else {})}
 
 
 def _errors(user_input: dict[str, Any]) -> dict[str, str]:
@@ -162,23 +169,67 @@ def _errors(user_input: dict[str, Any]) -> dict[str, str]:
     return errors
 
 
+def _in_use(hass: HomeAssistant, uuid: str, but: str | None = None) -> bool:
+    """Whether another person already has this phone."""
+    return any(
+        (entry.options or entry.data)[CONF_BEACON].lower() == uuid.lower()
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.entry_id != but
+    )
+
+
 class HomeOrAwayConfigFlow(ConfigFlow, domain=DOMAIN):
+    """One entry per phone: first pick it, then check what was filled in."""
+
     VERSION = 1
     _data: dict[str, Any]
+    _phone_uuid: str
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
-        if user_input is not None and not (errors := _errors(user_input)):
-            self._data = user_input
-            return await self.async_step_check()
-        current = user_input or _suggested(self.hass)
-        networks = await recent_networks(self.hass, current.get(CONF_WIFI))
+        if user_input is not None:
+            uuid = user_input[CONF_BEACON]
+            try:
+                UUID(uuid)
+            except ValueError:
+                errors[CONF_BEACON] = "invalid_uuid"
+            else:
+                if _in_use(self.hass, uuid):
+                    errors[CONF_BEACON] = "phone_in_use"
+            if not errors:
+                self._phone_uuid = uuid
+                return await self.async_step_devices()
+        free = [u for u in transmitters(self.hass) if not _in_use(self.hass, u)]
+        suggested = user_input or ({CONF_BEACON: free[0]} if free else {})
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
-                _schema(self.hass, networks, current.get(CONF_BEACON)), current
+                vol.Schema({vol.Required(CONF_BEACON): _phone(self.hass, None)}),
+                suggested,
+            ),
+            errors=errors,
+        )
+
+    async def async_step_devices(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = {**user_input, CONF_BEACON: self._phone_uuid}
+            if not (errors := _errors(data)):
+                self._data = data
+                return await self.async_step_check()
+        current = user_input or await suggestions(self.hass, self._phone_uuid)
+        networks = await recent_networks(self.hass, current.get(CONF_WIFI))
+        fields = _schema(self.hass, networks, None).schema
+        return self.async_show_form(
+            step_id="devices",
+            data_schema=self.add_suggested_values_to_schema(
+                # The phone was chosen in the step before.
+                vol.Schema({k: v for k, v in fields.items() if k != CONF_BEACON}),
+                current,
             ),
             errors=errors,
         )
@@ -188,7 +239,7 @@ class HomeOrAwayConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Show what is active. Submitting saves, whatever the result."""
         if user_input is not None:
-            return self.async_create_entry(title="Home Or Away", data=self._data)
+            return self.async_create_entry(title=self._data[CONF_NAME], data=self._data)
         return self.async_show_form(
             step_id="check",
             data_schema=vol.Schema({}),
@@ -209,11 +260,17 @@ class HomeOrAwayOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None and not (errors := _errors(user_input)):
-            self._data = user_input
-            return await self.async_step_check()
+            if _in_use(
+                self.hass, user_input[CONF_BEACON], self.config_entry.entry_id
+            ):
+                errors[CONF_BEACON] = "phone_in_use"
+            else:
+                self._data = user_input
+                return await self.async_step_check()
         # Defaults first: settings added since the entry was saved are missing.
         current = user_input or {
             **DEFAULTS,
+            CONF_NAME: self.config_entry.title,
             **(self.config_entry.options or self.config_entry.data),
         }
         networks = await recent_networks(self.hass, current.get(CONF_WIFI))
@@ -229,6 +286,9 @@ class HomeOrAwayOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if user_input is not None:
+            self.hass.config_entries.async_update_entry(
+                self.config_entry, title=self._data[CONF_NAME]
+            )
             return self.async_create_entry(data=self._data)
         return self.async_show_form(
             step_id="check",

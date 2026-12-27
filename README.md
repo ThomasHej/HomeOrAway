@@ -3,7 +3,7 @@
 Home Assistant integration that unlocks the front door when your Android phone
 comes back, without relying on a GPS geofence to detect vertical movement.
 
-Status: 0.9.0, not yet tried against real hardware. Keep **dry run** on at first.
+Status: 0.10.0, not yet tried against real hardware. Keep **dry run** on at first.
 
 ## How it works
 
@@ -110,8 +110,9 @@ are true:
 | Leave without the door sensor reporting, stay in the zone | Home again, no unlock |
 | Same, but you go outside the zone | Unlocks |
 
-The detailed state is shown in `sensor.home_or_away`. For automations there is
-also `sensor.home_or_away_presence`:
+Each person has `sensor.home_or_away_<name>` with the detailed state, and
+`sensor.home_or_away_<name>_presence` for automations (a setup made before
+0.10 keeps `sensor.home_or_away` and `sensor.home_or_away_presence`):
 
 | Presence | Detailed state |
 |---|---|
@@ -171,12 +172,12 @@ use your own automation:
 alias: Unlock when coming home
 triggers:
   - trigger: state
-    entity_id: sensor.home_or_away_presence
+    entity_id: sensor.home_or_away_anna_presence
     from: [nearby, away]
     to: home
 conditions:
   - condition: state
-    entity_id: sensor.home_or_away_presence
+    entity_id: sensor.home_or_away_anna_presence
     attribute: arrived_by
     state: bluetooth
 actions:
@@ -212,13 +213,21 @@ System → Logs* and load the full log. Search for `home_or_away`.
 
 ## Settings explained
 
-There is **one** set of settings for the whole Home Assistant installation, and
-it follows **one** phone. It is not per user: another person in the household
-is not tracked and does not unlock.
+**Each person has their own setup**: add the integration once per phone, with
+its own settings, state and sensors. An administrator does the setup.
 
-Change them under *Settings → Devices & services → Home Or Away →
-Configure*, or with the *Settings* link on the diagnostics card (administrators
-only).
+Setup asks for the phone first and fills in what it can from it: name, location
+tracker, zone, Wi-Fi sensor and network, and notify service. Lock and door
+sensor are copied from the first person, or filled in if there is only one to
+choose.
+
+With two people, **either one opening the door** counts for both. If the other
+person is at home and their phone goes quiet for 30 s or more just after, it
+unlocks the door when heard again.
+
+Change settings under *Settings → Devices & services → Home Or Away*, then
+*Configure* on the person, or through the *Settings* link on the diagnostics
+card.
 
 ### Devices
 
@@ -257,7 +266,7 @@ are at home, raise the silence settings. *Verbose logging* shows the gaps.
 |---|---|
 | Signal strength needed to count as home | -100 accepts any strength; -80 requires a stronger signal. Does not affect leaving. |
 | Dry run | Notifies instead of unlocking. It does not stop your own automations. |
-| Turn BLE Transmitter off | Saves some battery outside the zone. Risky: a lost "turn on" message locks you out. |
+| Turn BLE Transmitter off | Saves some battery outside the zone. If the "turn on" message is missed when you come back, unlocking will not work. |
 | Verbose logging | Writes events and signal strength to the Home Assistant log. |
 
 ## Testing
@@ -277,8 +286,8 @@ example to -80 dBm. `ble_signal` on the sensor shows what is being heard.
 - A dropout of 30 s or more right after you use the door unlocks it when the
   phone is heard again.
 - Anyone standing at the door with you gets in too.
-- With *Turn BLE Transmitter off* enabled, a lost "turn on" message leaves you
-  locked out. It is off by default.
+- With *Turn BLE Transmitter off* enabled, if the "turn on" message is missed
+  when you come back into the zone, unlocking will not work. It is off by default.
 
 ## Tests
 

@@ -8,13 +8,11 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import slugify
 
 from . import HomeOrAwayEntry
-from .controller import SIGNAL_UPDATE, Controller
-from .machine import AWAY, AWAY_NEARBY, HOME, LEAVING, STATES
-
-# Leaving still counts as home: the phone has not disappeared yet.
-PRESENCE = {HOME: "home", LEAVING: "home", AWAY_NEARBY: "nearby", AWAY: "away"}
+from .controller import Controller
+from .machine import PRESENCE, STATES
 
 
 async def async_setup_entry(
@@ -32,7 +30,6 @@ async def async_setup_entry(
 
 class StateSensor(SensorEntity):
     _attr_has_entity_name = True
-    _attr_name = None
     _attr_should_poll = False
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = STATES
@@ -46,7 +43,9 @@ class StateSensor(SensorEntity):
     def __init__(self, controller: Controller, entry_id: str) -> None:
         self._controller = controller
         self._attr_unique_id = entry_id
-        self.entity_id = "sensor.home_or_away"
+        # Existing sensors keep the id they are registered with.
+        self.entity_id = f"sensor.home_or_away_{slugify(controller.name)}"
+        self._attr_name = controller.name
 
     @property
     def native_value(self) -> str:
@@ -58,7 +57,9 @@ class StateSensor(SensorEntity):
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(
-            async_dispatcher_connect(self.hass, SIGNAL_UPDATE, self._update)
+            async_dispatcher_connect(
+                self.hass, self._controller.signal, self._update
+            )
         )
 
     @callback
@@ -69,14 +70,14 @@ class StateSensor(SensorEntity):
 class PresenceSensor(StateSensor):
     """Home, Nearby or Away, for use in automations."""
 
-    _attr_name = "Presence"
     _attr_options = ["home", "nearby", "away"]
     _attr_translation_key = "presence"
 
     def __init__(self, controller: Controller, entry_id: str) -> None:
         super().__init__(controller, entry_id)
         self._attr_unique_id = f"{entry_id}_presence"
-        self.entity_id = "sensor.home_or_away_presence"
+        self.entity_id = f"sensor.home_or_away_{slugify(controller.name)}_presence"
+        self._attr_name = f"{controller.name} presence"
 
     @property
     def native_value(self) -> str:
