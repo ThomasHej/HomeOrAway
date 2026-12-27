@@ -45,8 +45,8 @@ class StateSensor(SensorEntity):
     def __init__(self, controller: Controller, entry_id: str) -> None:
         self._controller = controller
         self._attr_unique_id = f"{entry_id}_state"
-        self.entity_id = f"sensor.{slugify(controller.name)}_home_or_away"
-        self._attr_name = f"{controller.name} status"
+        self.entity_id = f"sensor.{slugify(controller.name)}_presence_details"
+        self._attr_name = f"{controller.name} presence details"
 
     @property
     def native_value(self) -> str:
@@ -78,8 +78,8 @@ class PresenceSensor(StateSensor):
         super().__init__(controller, entry_id)
         self._attr_unique_id = f"{entry_id}_presence"
         self.entity_id = f"sensor.{slugify(controller.name)}_presence"
-        # Shown as for example "Thomas: Away".
-        self._attr_name = controller.name
+        # The name keeps it apart from the person entity.
+        self._attr_name = f"{controller.name} presence"
 
     @property
     def native_value(self) -> str:

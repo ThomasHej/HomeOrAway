@@ -3,7 +3,7 @@
 Home Assistant integration that unlocks the front door when your Android phone
 comes back, without relying on a GPS geofence to detect vertical movement.
 
-Status: 0.12.0, not yet tried against real hardware. Keep **dry run** on at first.
+Status: 0.13.0, not yet tried against real hardware. Keep **dry run** on at first.
 
 ## How it works
 
@@ -112,17 +112,20 @@ are true:
 
 Each user gets two sensors, named after the person:
 
-- `sensor.thomas_presence`: Home, Nearby or Away. Use it in automations and on
-  dashboards.
-- `sensor.thomas_home_or_away`: the detailed state and diagnostics.
+- `sensor.thomas_presence` ("Thomas presence"): Home, Nearby or Away. Use it in
+  automations and on dashboards.
+- `sensor.thomas_presence_details` ("Thomas presence details"): the detailed
+  state and diagnostics.
 
-To show "Thomas: Away", "Peter: Home" on a dashboard, add an *Entities* card:
+To show each person's presence on a dashboard, add an *Entities* card:
 
 ```yaml
 type: entities
 entities:
-  - sensor.thomas_presence
-  - sensor.peter_presence
+  - entity: sensor.thomas_presence
+    name: Thomas
+  - entity: sensor.peter_presence
+    name: Peter
 ```
 
 | Presence | Detailed state |
