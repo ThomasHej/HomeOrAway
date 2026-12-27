@@ -153,7 +153,12 @@ async def test_two_people(hass):
         assert hass.states.get(f"sensor.home_or_away_{name}").state == "home"
         assert hass.states.get(f"sensor.home_or_away_{name}_presence")
 
-    result = await start(hass, {"beacon_uuid": INPUT["beacon_uuid"]})
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"beacon_uuid": INPUT["beacon_uuid"]}
+    )
     assert result["errors"] == {"beacon_uuid": "phone_in_use"}
     for entry in hass.config_entries.async_entries(DOMAIN):
         assert await hass.config_entries.async_unload(entry.entry_id)
