@@ -20,6 +20,8 @@ CONF_WIFI_SILENCE = "wifi_silence"
 CONF_MIN_AWAY = "min_away"
 CONF_DOOR_MEMORY = "door_memory"
 CONF_AWAY_AFTER = "away_after"
+CONF_HOME_HOLD = "home_hold"
+CONF_ZONE_DELAY = "zone_delay"
 CONF_MIN_RSSI = "min_rssi"
 CONF_DRY_RUN = "dry_run"
 CONF_TRANSMITTER = "control_transmitter"
@@ -37,6 +39,8 @@ DEFAULTS = {
     CONF_MIN_AWAY: 30,
     CONF_DOOR_MEMORY: 300,
     CONF_AWAY_AFTER: 600,
+    CONF_HOME_HOLD: 60,
+    CONF_ZONE_DELAY: 60,
     CONF_MIN_RSSI: -100,
     CONF_DRY_RUN: True,
     CONF_TRANSMITTER: False,

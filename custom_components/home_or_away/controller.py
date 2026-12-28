@@ -23,6 +23,8 @@ from homeassistant.util.location import distance
 from .beacon import APPLE_ID, is_beacon, last_heard, transmitters
 from .const import (
     CONF_AWAY_AFTER,
+    CONF_HOME_HOLD,
+    CONF_ZONE_DELAY,
     CONF_BEACON,
     CONF_DOOR_MEMORY,
     CONF_DOOR_SILENCE,
@@ -124,6 +126,8 @@ class Controller:
                 min_away=self.conf[CONF_MIN_AWAY],
                 door_memory=self.conf[CONF_DOOR_MEMORY],
                 away_after=self.conf[CONF_AWAY_AFTER],
+                home_hold=self.conf[CONF_HOME_HOLD],
+                zone_delay=self.conf[CONF_ZONE_DELAY],
             ),
             saved.get("state", HOME),
             now,

@@ -78,7 +78,9 @@
             "door_memory": "Door opening remembered for",
             "away_after": "Away without location: silence",
             "name": "Name",
-            "beacon_uuid": "Phone"
+            "beacon_uuid": "Phone",
+            "home_hold": "Stay Home at least",
+            "zone_delay": "Ignore zone jumps shorter than"
           },
           "data_description": {
             "door_sensor": "Tells that the door was opened, which starts the check for you leaving. Pick any door contact sensor, your lock's own door sensor, or both. With several, any of them opening counts.",
@@ -101,7 +103,9 @@
             "door_memory": "Returns only unlock if the door was opened this long or less before the phone went silent.",
             "away_after": "Used when the phone's location is unknown: silent this long, and not on home Wi-Fi, changes Nearby to Away. Does not by itself make a return unlock.",
             "name": "Whose phone this is. Used in the sensor names and on the card.",
-            "beacon_uuid": "Pick your phone. Not listed? In the Home Assistant app: Settings, Companion app, Manage sensors, BLE Transmitter. Turn it on, set advertise mode to low latency, wait a minute and open this form again. If no phone is found, you can type the UUID."
+            "beacon_uuid": "Pick your phone. Not listed? In the Home Assistant app: Settings, Companion app, Manage sensors, BLE Transmitter. Turn it on, set advertise mode to low latency, wait a minute and open this form again. If no phone is found, you can type the UUID.",
+            "home_hold": "After you come home, the status stays Home this long, even if the phone goes quiet or you walk straight out again. It then changes if you have left. Stops the status flipping back and forth at the door.",
+            "zone_delay": "Phone positions sometimes jump, especially indoors and in tall buildings. A move into or out of the zone only counts when it has lasted this long. A longer time means fewer false changes, but Away comes later. It does not delay coming Home."
           },
           "description": "Filled in from the selected user's phone where possible. The (?) at the top opens the full explanation."
         },

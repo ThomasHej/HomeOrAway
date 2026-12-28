@@ -211,6 +211,9 @@ Bluetooth returns and not during dry run.
   so a GPS position jumping across the border changes nothing.
 - **Leaving through the door** is not delayed.
 
+Both times can be changed in the settings: *Stay Home at least* and *Ignore
+zone jumps shorter than*. 0 turns the stickiness off.
+
 ## Diagnostics card
 
 On a dashboard: *Edit → Add card*, search for **Home Or Away Diagnostics**.

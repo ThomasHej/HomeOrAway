@@ -22,6 +22,8 @@ from homeassistant.helpers.http import current_request
 from .beacon import transmitters
 from .const import (
     CONF_AWAY_AFTER,
+    CONF_HOME_HOLD,
+    CONF_ZONE_DELAY,
     CONF_BEACON,
     CONF_DOOR_MEMORY,
     CONF_DOOR_SILENCE,
@@ -137,6 +139,8 @@ def _schema(
             vol.Required(CONF_MIN_AWAY): _number(0, 600, "s"),
             vol.Required(CONF_DOOR_MEMORY): _number(30, 1800, "s"),
             vol.Required(CONF_AWAY_AFTER): _number(120, 7200, "s"),
+            vol.Required(CONF_HOME_HOLD): _number(0, 600, "s"),
+            vol.Required(CONF_ZONE_DELAY): _number(0, 600, "s"),
             vol.Required(CONF_MIN_RSSI): _number(-100, -30, "dBm"),
             vol.Required(CONF_DRY_RUN): bool,
             vol.Required(CONF_TRANSMITTER): bool,
