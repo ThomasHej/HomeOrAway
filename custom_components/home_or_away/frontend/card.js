@@ -1,7 +1,7 @@
 // "Home Or Away Diagnostics": the live state of everything the integration uses.
 // The card is in English whatever language Home Assistant is set to.
 const T = {
-  status: "Current status", changed: "Last change", details: "Details", settings: "Settings",
+  status: "Current status", changed: "Last change", why: "Why", details: "Details", settings: "Settings",
   home: "Home", nearby: "Nearby", away: "Away", leaving: "Leaving?",
   door: "Door", opened: "Last opened", lock: "Lock",
   bluetooth: "Bluetooth", sender: "Phone transmitter", received: "Signal received", by: "by",
@@ -196,6 +196,7 @@ class HomeOrAwayDiagnostics extends HTMLElement {
         title: t.status, action: button(state.entity_id, t.details),
         body: `<div class="big" style="color:${COLORS[presence] || "inherit"}">${escape(label)}</div>`
           + row(t.changed, ago(a.since))
+          + (a.reason ? row(t.why, a.reason) : "")
           + (a.dry_run ? `<div class="dry">${escape(t.dry)}</div>` : ""),
       },
       {

@@ -18,6 +18,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
+from homeassistant.util.location import distance
 
 from .beacon import APPLE_ID, is_beacon, last_heard, transmitters
 from .const import (
@@ -90,6 +91,9 @@ class Controller:
         self.last_door: str | None = None
         # When presence last changed. Kept across restarts.
         self.since: str | None = None
+        self.reason: str | None = None
+        # Set when presence changes, until the sensor has told the logbook.
+        self.unreported: str | None = None
         self._leaving_until: str | None = None
         # The last known answer to "inside the zone?" and when it began.
         self._zone_inside: bool | None = None
@@ -124,6 +128,7 @@ class Controller:
             saved.get("armed", False),
         )
         self.last_unlock = saved.get("last_unlock")
+        self.reason = saved.get("reason")
         self.since = saved.get("since") or dt_util.utcnow().isoformat()
         # HA forgets when entities last changed at a restart; its history
         # does not. Reading it also follows a change of door or tracker.
@@ -294,6 +299,7 @@ class Controller:
         self._track_reception(now)
         if PRESENCE[before] != PRESENCE[after]:
             self.since = dt_util.utcnow().isoformat()
+            self.reason = self.unreported = self._explain()
         # A lost position does not start the time over.
         if self.inside is not None and self.inside != self._zone_inside:
             # As for Wi-Fi, the first answer is not a change.
@@ -325,6 +331,7 @@ class Controller:
                     "armed": self.machine.armed,
                     "last_unlock": self.last_unlock,
                     "since": self.since,
+                    "reason": self.reason,
                 },
                 1,
             )
@@ -333,6 +340,31 @@ class Controller:
         if shown != self._shown:
             self._shown = shown
             async_dispatcher_send(self.hass, self.signal)
+
+    def _explain(self) -> str:
+        """The machine's reason, with what only Home Assistant knows."""
+        reason = self.machine.reason or ""
+        if self.rssi is not None and self.machine.state == HOME:
+            return f"{reason} ({self.rssi} dBm)"
+        if not self.machine.by_zone:
+            return reason
+        tracker = self.hass.states.get(self.conf.get(CONF_TRACKER, ""))
+        zone = self.hass.states.get(self.conf.get(CONF_ZONE, ""))
+        try:
+            meters = distance(
+                zone.attributes["latitude"],
+                zone.attributes["longitude"],
+                tracker.attributes["latitude"],
+                tracker.attributes["longitude"],
+            )
+            radius = zone.attributes["radius"]
+        except (AttributeError, KeyError):
+            return reason
+        accuracy = tracker.attributes.get("gps_accuracy", 0)
+        return (
+            f"{reason}. GPS: {meters:.0f} m from the zone centre, "
+            f"accuracy {accuracy:.0f} m, radius {radius:.0f} m"
+        )
 
     def _receiver(self) -> str | None:
         if self._heard is None:
@@ -386,6 +418,7 @@ class Controller:
             "user_id": self.conf.get(CONF_USER),
             "detail": self.machine.state,
             "since": self.since,
+            "reason": self.reason,
             "ble_heard": self.ble_present,
             "ble_signal": self.rssi,
             "ble_min_signal": self.conf[CONF_MIN_RSSI],

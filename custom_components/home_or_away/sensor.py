@@ -5,12 +5,13 @@ from __future__ import annotations
 import time
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import slugify
 
 from . import HomeOrAwayEntry
+from .const import EVENT_CHANGED
 from .controller import Controller
 from .machine import PRESENCE
 
@@ -77,4 +78,19 @@ class PresenceSensor(SensorEntity):
 
     @callback
     def _update(self) -> None:
+        if reason := self._controller.unreported:
+            self._controller.unreported = None
+            # Makes the logbook show the reason as the cause of this change.
+            context = Context()
+            self.hass.bus.async_fire(
+                EVENT_CHANGED,
+                {
+                    "name": self._attr_name,
+                    "entity_id": self.entity_id,
+                    "presence": self.native_value,
+                    "reason": reason,
+                },
+                context=context,
+            )
+            self.async_set_context(context)
         self.async_write_ha_state()

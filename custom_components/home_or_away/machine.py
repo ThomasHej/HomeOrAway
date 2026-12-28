@@ -13,6 +13,11 @@ STATES = [HOME, LEAVING, AWAY_NEARBY, AWAY]
 # Leaving still counts as home: the phone has not disappeared yet.
 PRESENCE = {HOME: "home", LEAVING: "home", AWAY_NEARBY: "nearby", AWAY: "away"}
 
+
+def span(seconds: float) -> str:
+    """A duration for people."""
+    return f"{seconds:.0f} s" if seconds < 120 else f"{seconds / 60:.0f} min"
+
 # A door event can arrive a little after the phone has already gone quiet.
 DOOR_DELAY = 30
 
@@ -51,6 +56,9 @@ class Machine:
         # How you last got home: "bluetooth", or "dropout" when it should not
         # count as an arrival.
         self.arrived_by: str | None = None
+        # Why presence last changed, and whether the zone decided it.
+        self.reason: str | None = None
+        self.by_zone = False
         # Silence is counted from the start until the phone is first heard.
         self.last_heard = now
         self._left_at = now - timing.min_away
@@ -119,6 +127,20 @@ class Machine:
                     and -DOOR_DELAY <= self.last_heard - door <= t.door_memory
                 )
                 self.state = AWAY if outside else AWAY_NEARBY
+                self.by_zone = outside
+                lost = f"no Bluetooth for {span(silent)}"
+                if outside:
+                    self.reason = f"Outside the zone, not on Wi-Fi and {lost}"
+                elif fast:
+                    after = max(0.0, self.last_heard - door)
+                    self.reason = (
+                        f"Door opened, then {lost} ({span(t.door_silence)} is enough). "
+                        f"Last heard {span(after)} after the door"
+                    )
+                elif dropped:
+                    self.reason = f"Wi-Fi disconnected and {lost}"
+                else:
+                    self.reason = f"Heard nothing: {lost}"
             elif self.state == LEAVING and now >= door + t.door_watch:
                 # A silence that began inside the watch may still complete.
                 if heard or now >= door + t.door_watch + t.door_silence:
@@ -130,12 +152,18 @@ class Machine:
             self.state = HOME
             self.armed = False
             self.arrived_by = "bluetooth" if unlock else "dropout"
+            self.reason = "Bluetooth heard again"
+            self.by_zone = False
             return unlock
 
         if self.state == AWAY_NEARBY and outside:
             self.state = AWAY
             # Leaving the zone is a real departure, door event or not.
             self.armed = True
+            self.by_zone = True
+            self.reason = (
+                f"Outside the zone, not on Wi-Fi and no Bluetooth for {span(silent)}"
+            )
         elif (
             self.state == AWAY_NEARBY
             and inside is None
@@ -144,6 +172,12 @@ class Machine:
         ):
             # Silence is not proof of leaving, so this does not arm the unlock.
             self.state = AWAY
+            self.by_zone = False
+            self.reason = (
+                f"Position unknown, not on Wi-Fi and no Bluetooth for {span(silent)}"
+            )
         elif self.state == AWAY and (inside or wifi):
             self.state = AWAY_NEARBY
+            self.by_zone = bool(inside)
+            self.reason = "Inside the zone again" if inside else "Connected to Wi-Fi again"
         return False

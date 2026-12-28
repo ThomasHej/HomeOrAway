@@ -27,6 +27,7 @@ CONF_VERBOSE = "verbose"
 CONF_UNLOCK = "unlock_when_home"
 
 EVENT_UNLOCK = f"{DOMAIN}_unlock"
+EVENT_CHANGED = f"{DOMAIN}_changed"
 
 DEFAULTS = {
     CONF_DOOR_WATCH: 60,

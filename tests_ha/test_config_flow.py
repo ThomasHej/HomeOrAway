@@ -230,6 +230,8 @@ async def test_return(hass, anna, monkeypatch, dry_run, unlock):
     controller._evaluate()
     await hass.async_block_till_done()
     assert hass.states.get("sensor.anna_presence").state == "nearby"
+    changes = []
+    hass.bus.async_listen("home_or_away_changed", changes.append)
 
     heard = SimpleNamespace(time=time.monotonic(), rssi=-60, source="shelly")
     monkeypatch.setattr(
@@ -238,7 +240,13 @@ async def test_return(hass, anna, monkeypatch, dry_run, unlock):
     controller._evaluate()
     await hass.async_block_till_done()
 
-    assert hass.states.get("sensor.anna_presence").state == "home"
+    presence = hass.states.get("sensor.anna_presence")
+    assert presence.state == "home"
+    assert presence.attributes["reason"] == "Bluetooth heard again (-60 dBm)"
+    # The logbook links the change to its explanation through the context.
+    [change] = changes
+    assert change.data["entity_id"] == "sensor.anna_presence"
+    assert change.context.id == presence.context.id
     assert len(events) == (0 if dry_run else 1)
     assert all(e.data["name"] == "Anna" for e in events)
     assert len(calls) == (1 if unlock and not dry_run else 0)

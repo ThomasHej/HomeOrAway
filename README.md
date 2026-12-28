@@ -224,6 +224,8 @@ English and has these sections:
 - **Detection of returning** (when Nearby or Away): zone, Wi-Fi and Bluetooth,
   and whether the door will unlock.
 
+The card and Home Assistant's activity log say **why** presence last changed.
+
 *Details* opens Home Assistant's own dialog for that entity, with its history.
 
 ## Verbose logging

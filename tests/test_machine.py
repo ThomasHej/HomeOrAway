@@ -169,5 +169,26 @@ class MachineTest(unittest.TestCase):
         self.assertTrue(machine.update(1002, heard_at=1002, **args))
 
 
+
+
+class ReasonTest(unittest.TestCase):
+    def test_leaving_by_the_door_says_why(self):
+        machine = m.Machine(m.Timing())
+        machine.update(0, heard_at=0, strong=True, wifi=True, inside=True)
+        machine.door_opened(1)
+        machine.update(16, heard_at=5, strong=False, wifi=True, inside=True)
+        self.assertEqual(
+            machine.reason,
+            "Door opened, then no Bluetooth for 11 s (10 s is enough). "
+            "Last heard 4 s after the door",
+        )
+        machine.update(60, heard_at=5, strong=False, wifi=False, inside=False)
+        self.assertEqual(
+            machine.reason,
+            "Outside the zone, not on Wi-Fi and no Bluetooth for 55 s",
+        )
+        self.assertTrue(machine.by_zone)
+
+
 if __name__ == "__main__":
     unittest.main()
