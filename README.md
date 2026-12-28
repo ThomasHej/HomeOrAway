@@ -3,7 +3,13 @@
 Home Assistant integration that unlocks the front door when your Android phone
 comes back, without relying on a GPS geofence to detect vertical movement.
 
-Status: 0.13.0, not yet tried against real hardware. Keep **dry run** on at first.
+Version 2.0. It works per person, with **Android phones only**: the phone sends a
+Bluetooth signal (iBeacon) from the Home Assistant app, which an iPhone cannot
+do in the background. Keep **dry run** on while you try it out.
+
+Measured in one home with Shelly receivers: leaving was noticed 14–16 s after
+the door opened, and a return 4–8 s before the door was opened from outside.
+Your building and receivers will give other numbers.
 
 ## How it works
 
@@ -28,7 +34,7 @@ Words used below (times are the defaults and can be changed):
 |---|---|
 | Heard | A Bluetooth receiver picked up the phone within the last 10 s |
 | Silent 30 s | Not heard by any receiver for 30 s |
-| Door opened + silent 10 s | The silence **started** within 60 s of the door opening and has lasted 10 s. Meanwhile the detailed state shows *Leaving?* and Presence still shows *Home* |
+| Door opened + silent 10 s | The silence **started** within 60 s of the door opening and has lasted 10 s. Meanwhile the card shows *Leaving?* and the sensor still says *Home* |
 | Wi-Fi dropped | The phone **was** on your home Wi-Fi and then left it, around the time it went silent |
 | Outside zone | The phone's reported location is outside the zone |
 | Strong enough | At or above *Signal strength needed to count as home* |
@@ -129,9 +135,10 @@ entities:
 ## Requirements
 
 - Home Assistant 2025.4 or newer.
+- An Android phone for each person.
 - At least one Bluetooth receiver HA can use, for example a Shelly Gen2 or
   newer with the Bluetooth scanner set to *Active* in the Shelly integration.
-- The Home Assistant Companion app on Android.
+- The Home Assistant Companion app on the phone.
 - One or more door contact sensors (a lock's built-in door sensor works).
 - A lock entity, if the integration is to unlock for you.
 
@@ -141,8 +148,9 @@ receivers and whether the phone is heard, so you can see what is active.
 ## Phone
 
 1. *Settings → Companion app → Manage sensors → BLE Transmitter*: turn it on,
-   and set advertise mode to *low latency*. Setup then lists the phone by name,
-   so there is no UUID to copy.
+   and set advertise mode to *low latency* to be heard fastest (*low power* uses
+   less battery and has also worked well). Setup then lists the phone by name, so
+   there is no UUID to copy.
 2. Set the Home Assistant app's battery use to *Unrestricted*.
 3. Allow location access all the time.
 
@@ -160,7 +168,7 @@ Without HACS, copy `custom_components/home_or_away` into your HA
 `config/custom_components` folder, restart, and do step 3.
 
 Phone location and zone are optional and not needed to unlock. Without them
-the state never goes from *Away, nearby* to *Away*.
+*Away* only comes from 10 minutes of silence.
 
 The geofence is an ordinary zone: create one under *Settings → Areas, labels &
 zones → Zones* and set its radius there. About 100 m is the smallest radius to
@@ -196,8 +204,8 @@ actions:
 Keep both extra lines:
 
 - `from` stops it running when Home Assistant restarts.
-- `arrived_by` stops it unlocking when presence returns to Home only because
-  the phone was on Wi-Fi for 10 minutes, which can happen outside the door.
+- `arrived_by` stops it unlocking when there was no real departure, such as a
+  short dropout while you were at home (see *When coming Home unlocks*).
 
 **Dry run does not stop your own automation**: the sensor changes as normal.
 The event `home_or_away_unlock` is an alternative trigger; it is only sent for
@@ -303,10 +311,11 @@ are at home, raise the silence settings. *Verbose logging* shows the gaps.
 
 With dry run on, you get a notification where the door would have unlocked.
 
-- Open the door, walk away and check that the state reaches *Away, nearby*.
+- Open the door, walk away and check that the state reaches *Nearby*, and
+  *Away* when you leave the zone.
 - Walk back after at least 30 s and note where you are when the notification arrives.
 - Stay home for a few days and check that the state never leaves *Home* or
-  *Leaving?*.
+  *Leaving?*. The card and the activity log say why it changed, if it does.
 
 If it unlocks too early, raise the signal strength needed to count as home, for
 example to -80 dBm. `ble_signal` on the sensor shows what is being heard.
