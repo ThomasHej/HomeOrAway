@@ -3,9 +3,41 @@
 Home Assistant integration that unlocks the front door when your Android phone
 comes back, without relying on a GPS geofence to detect vertical movement.
 
-Version 2.0. It works per person, with **Android phones only**: the phone sends a
-Bluetooth signal (iBeacon) from the Home Assistant app, which an iPhone cannot
-do in the background. Keep **dry run** on while you try it out.
+## Why this exists
+
+I wanted my Yale Doorman to open reliably when I come home. Yale's geofencing
+does a fair job, but it fails if you leave and stay inside the zone, and the
+zone could not be changed. I live in a high-rise with a supermarket 25 floors
+below my apartment, so that never worked.
+
+I tried Wi-Fi as the trigger, but it was not stable. The phone often
+disconnected to save power, and on the way back it connected with an
+uncomfortable delay.
+
+I ended up using the Bluetooth signal the phone can send (*BLE Transmitter* in
+the Home Assistant app). Many things can receive it: the Raspberry Pi my system
+runs on, any Shelly relay with Bluetooth, dedicated Bluetooth hardware and so
+on. In low power mode the battery cost is small (I estimate at most about 0.5%
+a day), which I find fully acceptable. The Bluetooth chip does the sending, so
+it carries on while the phone sleeps.
+
+Even Bluetooth drops out now and then, so this is how it stays stable:
+
+- **The door tells when to look for you leaving.** If the signal disappears for
+  just 10 seconds, starting within a minute of the door opening, you are
+  *Nearby*.
+- **Without the door it takes much longer.** The signal must be gone for 2
+  minutes, or for 30 seconds if the phone also left the Wi-Fi.
+- **Nearby becomes Away** when you leave the zone. If the phone's location is
+  unknown, 10 minutes of silence does it instead.
+- **Coming back**, the zone or Wi-Fi makes you *Nearby*. The moment your phone's
+  Bluetooth is heard you are *Home*, that status is held for 60 seconds, and the
+  door unlocks if you had really been away.
+
+For me it has been very reliable. Every user can add their own phone. Only
+Android phones are supported for now; iPhone support is something for later.
+
+Version 2.0. Keep **dry run** on while you try it out.
 
 Measured in one home with Shelly receivers: leaving was noticed 14–16 s after
 the door opened, and a return 4–8 s before the door was opened from outside.
