@@ -102,6 +102,8 @@ class Controller:
         self._wifi_known: bool | None = None
         self._wifi_since: str | None = None
         self._heard_since: str | None = None
+        # Machine times and the same as timestamps.
+        self._times: dict[str, tuple[float, str]] = {}
         # (when last heard on the monotonic clock, the same as a timestamp)
         self._silent_since: tuple[float, str] | None = None
         self.last_door_result: str | None = None
@@ -404,6 +406,15 @@ class Controller:
             since = dt_util.utcnow() - timedelta(seconds=silent)
             self._silent_since = (heard, since.isoformat())
 
+    def _timestamp(self, key: str, at: float | None, now: float) -> str | None:
+        """A machine time as a timestamp, the same one for as long as it holds."""
+        if at is None or at <= now:
+            return None
+        if key not in self._times or self._times[key][0] != at:
+            when = dt_util.utcnow() + timedelta(seconds=at - now)
+            self._times[key] = (at, when.isoformat())
+        return self._times[key][1]
+
     def diagnostics(self, now: float) -> dict:
         """Everything the decision depends on, for the sensor's attributes."""
         wifi = self.conf.get(CONF_WIFI)
@@ -448,6 +459,10 @@ class Controller:
             "wifi_since": self._wifi_since if self.wifi is not None else None,
             "tracker_entity": self.conf.get(CONF_TRACKER),
             "inside_zone": self.inside,
+            "zone_counts_at": self._timestamp(
+                "zone", self.machine.zone_counts_at(), now
+            ),
+            "home_held_until": self._timestamp("home", self.machine.held_until, now),
             "zone_since": self._zone_since if self.inside is not None else None,
             "zone_problem": self._zone_problem(),
             "last_door_opened": self.last_door,

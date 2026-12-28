@@ -34,6 +34,10 @@ class Timing:
     door_memory: float = 300
     # Only used when the phone's location is unknown.
     away_after: float = 600
+    # Home after coming back is kept at least this long.
+    home_hold: float = 60
+    # The zone's answer must last this long before it counts.
+    zone_delay: float = 60
 
 
 class Machine:
@@ -63,6 +67,11 @@ class Machine:
         self.last_heard = now
         self._left_at = now - timing.min_away
         self._door_at: float | None = None
+        # Home is kept until then.
+        self.held_until: float | None = None
+        # The zone answer that counts, and since when another one has been seen.
+        self._inside: bool | None = None
+        self._zone_change: float | None = None
         self._wifi: bool | None = None
         self._wifi_dropped: float | None = None
 
@@ -74,6 +83,25 @@ class Machine:
         if self.state != LEAVING:
             return None
         return max(0.0, self._door_at + self.timing.door_watch - now)
+
+    def zone_counts_at(self) -> float | None:
+        """When a change of the zone answer will count, if one is waiting."""
+        if self._zone_change is None:
+            return None
+        return self._zone_change + self.timing.zone_delay
+
+    def _steady(self, now: float, inside: bool | None) -> bool | None:
+        """Ignore a change of the zone answer until it has lasted."""
+        if inside is None:
+            self._zone_change = None
+            return None
+        if self._inside is None or inside == self._inside:
+            self._inside, self._zone_change = inside, None
+        elif self._zone_change is None:
+            self._zone_change = now
+        elif now - self._zone_change >= self.timing.zone_delay:
+            self._inside, self._zone_change = inside, None
+        return self._inside
 
     def door_opened(self, now: float) -> None:
         self._door_at = now
@@ -106,9 +134,16 @@ class Machine:
         elif wifi is False and self._wifi:
             self._wifi_dropped = now
         self._wifi = wifi
+        inside = self._steady(now, inside)
         outside = inside is False and not wifi and silent >= t.wifi_silence
 
+        if self.held_until is not None and now >= self.held_until:
+            self.held_until = None
+
         if self.state in (HOME, LEAVING):
+            # Whatever happens meanwhile is judged when the hold ends.
+            if self.held_until is not None:
+                return False
             door = self._door_at
             fast = (
                 self.state == LEAVING
@@ -150,6 +185,7 @@ class Machine:
         if heard and strong:
             unlock = self.armed and now - self._left_at >= t.min_away
             self.state = HOME
+            self.held_until = now + t.home_hold
             self.armed = False
             self.arrived_by = "bluetooth" if unlock else "dropout"
             self.reason = "Bluetooth heard again"

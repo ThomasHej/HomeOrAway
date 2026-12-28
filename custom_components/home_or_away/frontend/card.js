@@ -1,7 +1,8 @@
 // "Home Or Away Diagnostics": the live state of everything the integration uses.
 // The card is in English whatever language Home Assistant is set to.
 const T = {
-  status: "Current status", changed: "Last change", why: "Why", details: "Details", settings: "Settings",
+  status: "Current status", changed: "Last change", why: "Why",
+  held: "Home is held for", zonePending: "Change counts in", details: "Details", settings: "Settings",
   home: "Home", nearby: "Nearby", away: "Away", leaving: "Leaving?",
   door: "Door", opened: "Last opened", lock: "Lock",
   bluetooth: "Bluetooth", sender: "Phone transmitter", received: "Signal received", by: "by",
@@ -189,6 +190,7 @@ class HomeOrAwayDiagnostics extends HTMLElement {
     const sender = hass.states[a.transmitter_entity];
     const sending = sender?.state === "Transmitting";
     const power = [sender?.attributes["Advertise mode"], sender?.attributes["Transmitting power"]].filter(Boolean).join(", ");
+    const until = (time) => Math.max(0, Math.ceil((Date.parse(time) - Date.now()) / 1000));
     const label = a.detail === "leaving" ? t.leaving : word(presence);
 
     const sections = [
@@ -197,6 +199,7 @@ class HomeOrAwayDiagnostics extends HTMLElement {
         body: `<div class="big" style="color:${COLORS[presence] || "inherit"}">${escape(label)}</div>`
           + row(t.changed, ago(a.since))
           + (a.reason ? row(t.why, a.reason) : "")
+          + (a.home_held_until && until(a.home_held_until) ? row(t.held, `${until(a.home_held_until)} s`) : "")
           + (a.dry_run ? `<div class="dry">${escape(t.dry)}</div>` : ""),
       },
       {
@@ -225,6 +228,7 @@ class HomeOrAwayDiagnostics extends HTMLElement {
       {
         title: t.zone, action: button(a.zone_problem === "not_configured" ? null : a.tracker_entity, t.details),
         body: row(t.inZone, zone)
+          + (a.zone_counts_at && until(a.zone_counts_at) ? row(t.zonePending, `${until(a.zone_counts_at)} s`) : "")
           + (!a.zone_problem
             ? row(a.inside_zone ? t.insideFor : t.outsideFor,
               a.zone_since ? duration(t, secondsSince(a.zone_since)) : t.unknown) : ""),

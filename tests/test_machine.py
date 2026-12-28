@@ -130,12 +130,35 @@ class MachineTest(unittest.TestCase):
         phone = Phone(inside=True)
         phone.walk_out(60)
         phone.inside = False
+        self.assertEqual(phone.run(60), m.AWAY_NEARBY)
         self.assertEqual(phone.run(1), m.AWAY)
         phone.inside = True
+        self.assertEqual(phone.run(60), m.AWAY)
         self.assertEqual(phone.run(1), m.AWAY_NEARBY)
         phone.wifi = True
         self.assertEqual(phone.run(900), m.AWAY_NEARBY)
         self.assertEqual(phone.unlocks, 0)
+
+    def test_a_jumping_position_changes_nothing(self):
+        phone = Phone(inside=True)
+        phone.walk_out(60)
+        for inside, seconds in ((False, 31), (True, 23), (False, 59)):
+            phone.inside = inside
+            self.assertEqual(phone.run(seconds), m.AWAY_NEARBY)
+        self.assertEqual(phone.run(2), m.AWAY)
+
+    def test_home_is_held_after_coming_back(self):
+        phone = Phone()
+        phone.walk_out(60)
+        phone.come_back()
+        # In for an umbrella and straight out again.
+        phone.door()
+        phone.run(3)
+        phone.ble = False
+        self.assertEqual(phone.run(56), m.LEAVING)
+        self.assertEqual(phone.run(1), m.AWAY_NEARBY)
+        self.assertEqual(phone.come_back(), m.HOME)
+        self.assertEqual(phone.unlocks, 2)
 
     def test_away_by_time_when_location_is_unknown(self):
         phone = Phone()
@@ -183,9 +206,11 @@ class ReasonTest(unittest.TestCase):
             "Last heard 4 s after the door",
         )
         machine.update(60, heard_at=5, strong=False, wifi=False, inside=False)
+        self.assertEqual(machine.state, m.AWAY_NEARBY)
+        machine.update(120, heard_at=5, strong=False, wifi=False, inside=False)
         self.assertEqual(
             machine.reason,
-            "Outside the zone, not on Wi-Fi and no Bluetooth for 55 s",
+            "Outside the zone, not on Wi-Fi and no Bluetooth for 115 s",
         )
         self.assertTrue(machine.by_zone)
 

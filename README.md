@@ -203,6 +203,14 @@ Keep both extra lines:
 The event `home_or_away_unlock` is an alternative trigger; it is only sent for
 Bluetooth returns and not during dry run.
 
+## Keeping presence steady
+
+- **Home after coming back** is kept for 60 seconds, whatever happens. Leaving
+  again right away shows when those seconds have passed.
+- **The zone** must give the same new answer for 60 seconds before it counts,
+  so a GPS position jumping across the border changes nothing.
+- **Leaving through the door** is not delayed.
+
 ## Diagnostics card
 
 On a dashboard: *Edit → Add card*, search for **Home Or Away Diagnostics**.
