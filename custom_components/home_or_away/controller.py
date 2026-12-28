@@ -90,6 +90,9 @@ class Controller:
         # When presence last changed. Kept across restarts.
         self.since: str | None = None
         self._leaving_until: str | None = None
+        # The last known answer to "inside the zone?" and when it began.
+        self._zone_inside: bool | None = None
+        self._zone_since: str | None = None
         self._heard_since: str | None = None
         # (when last heard on the monotonic clock, the same as a timestamp)
         self._silent_since: tuple[float, str] | None = None
@@ -118,6 +121,8 @@ class Controller:
         )
         self.last_unlock = saved.get("last_unlock")
         self.since = saved.get("since") or dt_util.utcnow().isoformat()
+        self._zone_inside = saved.get("zone_inside")
+        self._zone_since = saved.get("zone_since")
 
         self._unsubs.append(
             async_track_state_change_event(
@@ -265,6 +270,10 @@ class Controller:
         self._track_reception(now)
         if PRESENCE[before] != PRESENCE[after]:
             self.since = dt_util.utcnow().isoformat()
+        # A lost position does not start the time over.
+        if self.inside is not None and self.inside != self._zone_inside:
+            self._zone_inside = self.inside
+            self._zone_since = dt_util.utcnow().isoformat()
         self._log_changes(now)
         if unlock:
             self.last_unlock = dt_util.utcnow().isoformat()
@@ -276,7 +285,7 @@ class Controller:
             elif before == AWAY:
                 self._set_transmitter(True)
 
-        published = (after, self.machine.armed, self.last_unlock)
+        published = (after, self.machine.armed, self.last_unlock, self._zone_since)
         if published != self._published:
             self._published = published
             self._store.async_delay_save(
@@ -285,6 +294,8 @@ class Controller:
                     "armed": self.machine.armed,
                     "last_unlock": self.last_unlock,
                     "since": self.since,
+                    "zone_inside": self._zone_inside,
+                    "zone_since": self._zone_since,
                 },
                 1,
             )
@@ -372,6 +383,7 @@ class Controller:
             "wifi_value": self._describe(wifi)[1] if wifi else None,
             "tracker_entity": self.conf.get(CONF_TRACKER),
             "inside_zone": self.inside,
+            "zone_since": self._zone_since if self.inside is not None else None,
             "zone_problem": self._zone_problem(),
             "last_door_opened": self.last_door,
             "last_unlock": self.last_unlock,

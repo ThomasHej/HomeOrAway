@@ -1,43 +1,25 @@
 // "Home Or Away Diagnostics": the live state of everything the integration uses.
-const TEXT = {
-  en: {
-    status: "Current status", changed: "Last change", details: "Details", settings: "Settings",
-    home: "Home", nearby: "Nearby", away: "Away", leaving: "Leaving?",
-    door: "Door", opened: "Last opened", lock: "Lock",
-    bluetooth: "Bluetooth", sender: "Phone transmitter", received: "Signal received", by: "by",
-    strength: "Signal strength", needed: (n) => `at least ${n} for Home`, heardFor: "Received for", silentFor: "No reception",
-    receivers: "Bluetooth receivers", wifi: "Wi-Fi", connectedFor: "Connected for", disconnectedFor: "Not connected for",
-    zone: "Zone", inZone: "In the zone", noPosition: "unknown: the phone has no position", unused: "not set up",
-    leave: "Detection of leaving", doorOpened: "Door has been opened", countdown: "Countdown since the door opened",
-    silentDoor: "No Bluetooth during countdown", silent: "No Bluetooth signal",
-    triggers: (n, to) => `${n} s gives ${to}`,
-    back: "Detection of returning home", wifiConnected: "Wi-Fi connected", btReceived: "Bluetooth received",
-    armed: "Will unlock on return", lastReturn: "Last return", dry: "Dry run: the door is not unlocked",
-    yes: "Yes", no: "No", never: "never", connected: "Connected", disconnected: "Not connected",
-    open: "Open", closed: "Closed", locked: "Locked", unlocked: "Unlocked",
-    and: "and", units: { day: ["day", "days"], hour: ["hour", "hours"], minute: ["minute", "minutes"], second: ["s", "s"] },
-    missing: "Home Or Away is not set up.", notSetUp: "not set up", openIt: "Open Home Or Away",
-    howTo: (name) => `${name} has no setup yet. An administrator creates it: open Home Or Away below, press "Add person" and choose ${name}.`,
-  },
-  da: {
-    status: "Aktuel status", changed: "Sidst ændret", details: "Detaljer", settings: "Indstillinger",
-    home: "Hjemme", nearby: "I nærheden", away: "Ude", leaving: "På vej ud?",
-    door: "Dør", opened: "Sidst åbnet", lock: "Lås",
-    bluetooth: "Bluetooth", sender: "Telefonens sender", received: "Signal modtages", by: "af",
-    strength: "Signalstyrke", needed: (n) => `mindst ${n} for Hjemme`, heardFor: "Modtaget de sidste", silentFor: "Ingen modtagelse",
-    receivers: "Bluetooth-modtagere", wifi: "Wi-Fi", connectedFor: "Forbundet i", disconnectedFor: "Ikke forbundet i",
-    zone: "Zone", inZone: "I zonen", noPosition: "ukendt: telefonen har ingen position", unused: "ikke sat op",
-    leave: "Registrering af afgang", doorOpened: "Døren har været åbnet", countdown: "Nedtælling siden åbning",
-    silentDoor: "Intet Bluetooth under nedtælling", silent: "Intet Bluetooth-signal",
-    triggers: (n, to) => `${n} s giver ${to}`,
-    back: "Registrering af hjemkomst", wifiConnected: "Wi-Fi forbundet", btReceived: "Bluetooth modtaget",
-    armed: "Låser op ved hjemkomst", lastReturn: "Sidst kommet hjem", dry: "Testtilstand: døren låses ikke op",
-    yes: "Ja", no: "Nej", never: "aldrig", connected: "Forbundet", disconnected: "Ikke forbundet",
-    open: "Åben", closed: "Lukket", locked: "Låst", unlocked: "Ulåst",
-    and: "og", units: { day: ["dag", "dage"], hour: ["time", "timer"], minute: ["minut", "minutter"], second: ["sek", "sek"] },
-    missing: "Home Or Away er ikke sat op.", notSetUp: "ikke sat op", openIt: "Åbn Home Or Away",
-    howTo: (name) => `${name} er ikke sat op endnu. En administrator opretter det: åbn Home Or Away herunder, tryk på "Add person" og vælg ${name}.`,
-  },
+// The card is in English whatever language Home Assistant is set to.
+const T = {
+  status: "Current status", changed: "Last change", details: "Details", settings: "Settings",
+  home: "Home", nearby: "Nearby", away: "Away", leaving: "Leaving?",
+  door: "Door", opened: "Last opened", lock: "Lock",
+  bluetooth: "Bluetooth", sender: "Phone transmitter", received: "Signal received", by: "by",
+  strength: "Signal strength", needed: (n) => `${n} or better triggers Home`,
+  heardFor: "Received for", silentFor: "No reception", receivers: "Bluetooth receivers",
+  wifi: "Wi-Fi", connectedFor: "Connected for", disconnectedFor: "Not connected for",
+  zone: "Zone", inZone: "In the zone", insideFor: "In the zone for", outsideFor: "Outside the zone for",
+  noPosition: "unknown: the phone has no position", unused: "not set up",
+  leave: "Detection of leaving home", doorOpened: "Door has been opened", countdown: "Countdown after door open",
+  silentDoor: "Signal lost during countdown", silent: "Signal lost",
+  triggers: (n, to) => `${n} s triggers ${to}`,
+  back: "Detection of returning home", wifiConnected: "Wi-Fi connected", btReceived: "Bluetooth received",
+  armed: "Will unlock on return", lastReturn: "Last return", dry: "Dry run: the door is not unlocked",
+  yes: "Yes", no: "No", never: "never", connected: "Connected", disconnected: "Not connected",
+  open: "Open", closed: "Closed", locked: "Locked", unlocked: "Unlocked",
+  and: "and", units: { day: ["day", "days"], hour: ["hour", "hours"], minute: ["minute", "minutes"], second: ["s", "s"] },
+  missing: "Home Or Away is not set up.", notSetUp: "not set up", openIt: "Open Home Or Away",
+  howTo: (name) => `${name} has no setup yet. An administrator creates it: open Home Or Away below, press "Add person" and choose ${name}.`,
 };
 
 const COLORS = { home: "var(--success-color, #43a047)", nearby: "var(--warning-color, #ffa600)", away: "var(--secondary-text-color, #727272)" };
@@ -143,7 +125,7 @@ class HomeOrAwayDiagnostics extends HTMLElement {
 
   _update() {
     const hass = this._hass;
-    const t = TEXT[hass.language] || TEXT.en;
+    const t = T;
     if (!this._list) this._build();
     const people = Object.values(hass.states).filter(
       (s) => s.attributes.unlock_on_return !== undefined);
@@ -192,13 +174,13 @@ class HomeOrAwayDiagnostics extends HTMLElement {
       const [size, unit] =
         seconds < 60 ? [1, "second"] : seconds < 3600 ? [60, "minute"]
         : seconds < 86400 ? [3600, "hour"] : [86400, "day"];
-      return new Intl.RelativeTimeFormat(hass.language).format(-Math.floor(seconds / size), unit);
+      return new Intl.RelativeTimeFormat("en").format(-Math.floor(seconds / size), unit);
     };
     const silent = !a.ble_heard && a.ble_silent_since ? secondsSince(a.ble_silent_since) : 0;
     const zone = a.zone_problem === "not_configured" ? t.unused
       : a.zone_problem ? t.noPosition : yesNo(a.inside_zone);
     const wifi = a.wifi_connected == null ? t.unused
-      : `${a.wifi_connected ? t.connected : t.disconnected}${a.wifi_value ? ` (${word(a.wifi_value)})` : ""}`;
+      : a.wifi_connected ? t.connected : t.disconnected;
     const wifiSince = hass.states[a.wifi_entity]?.last_changed;
     const sender = hass.states[a.transmitter_entity];
     const sending = sender?.state === "Transmitting";
@@ -221,7 +203,7 @@ class HomeOrAwayDiagnostics extends HTMLElement {
       {
         title: t.bluetooth, action: button(a.transmitter_entity, t.details),
         body: row(t.sender, sender ? (sending ? t.yes : `${t.no} (${sender.state})`) : "-", sending && power)
-          + row(t.received, a.ble_heard ? `${t.yes}${a.ble_receiver ? ` (${t.by} ${a.ble_receiver})` : ""}` : t.no)
+          + row(t.received, yesNo(a.ble_heard), a.ble_heard && a.ble_receiver && `${t.by} ${a.ble_receiver}`)
           + (a.ble_heard
             ? row(t.strength, `${a.ble_signal} dBm`, t.needed(a.ble_min_signal))
               + (a.ble_heard_since ? row(t.heardFor, duration(t, secondsSince(a.ble_heard_since))) : "")
@@ -230,13 +212,15 @@ class HomeOrAwayDiagnostics extends HTMLElement {
       },
       {
         title: t.wifi, action: button(a.wifi_entity, t.details),
-        body: row(t.wifi, wifi)
+        body: row(t.wifi, wifi, a.wifi_connected != null && a.wifi_value && word(a.wifi_value))
           + (a.wifi_connected != null && wifiSince
             ? row(a.wifi_connected ? t.connectedFor : t.disconnectedFor, duration(t, secondsSince(wifiSince))) : ""),
       },
       {
         title: t.zone, action: button(a.zone_problem === "not_configured" ? null : a.tracker_entity, t.details),
-        body: row(t.inZone, zone),
+        body: row(t.inZone, zone)
+          + (!a.zone_problem && a.zone_since
+            ? row(a.inside_zone ? t.insideFor : t.outsideFor, duration(t, secondsSince(a.zone_since))) : ""),
       },
     ];
 

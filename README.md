@@ -210,14 +210,14 @@ Reload the browser (or restart the app) if it is not listed after an update.
 In YAML it is `type: custom:home-or-away-diagnostics`.
 
 Choose the user at the top of the card; it starts with yourself. The card is in
-English or Danish and has these sections:
+English and has these sections:
 
 - **Current status**: Home, Nearby or Away, and since when.
 - **Door**: each door, when it was last opened, and the lock.
 - **Bluetooth**: whether the phone's transmitter is on, whether it is heard, by
   which receiver, the signal strength, and for how long it has been heard or
   silent.
-- **Wi-Fi** and **Zone**.
+- **Wi-Fi** and **Zone**, each with how long it has been so.
 - **Detection of leaving** (when Home): the countdown after the door opens and
   how long the phone has been silent.
 - **Detection of returning** (when Nearby or Away): zone, Wi-Fi and Bluetooth,
