@@ -316,12 +316,15 @@ async def test_times_come_from_history(hass, anna):
     await add_person(
         hass, entry, anna, {**INPUT, "wifi_entity": "sensor.wifi", "ssid": "HomeNet"}
     )
+    controller = next(iter(entry.runtime_data.values()))
+    # Wi-Fi is first read by the once-a-second check.
+    controller._evaluate()
+    await hass.async_block_till_done()
     attributes = hass.states.get("sensor.anna_presence").attributes
     assert attributes["last_door_opened"]
     assert attributes["wifi_since"]
 
     # Another door has its own history: here none yet.
-    controller = next(iter(entry.runtime_data.values()))
     assert await last_opened(hass, ["binary_sensor.back"]) is None
     # No earlier different state: we do not know since when.
     assert await unchanged_since(
