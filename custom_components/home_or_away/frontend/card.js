@@ -32,6 +32,9 @@ const T = {
   howTo: (name) => `${name} has no setup yet. An administrator creates it: open Home Or Away below, press "Add person" and choose ${name}.`,
 };
 
+// The phone check test is hidden for now; set to true to bring it back.
+const PHONE_CHECK = false;
+
 const COLORS = { home: "var(--success-color, #43a047)", nearby: "var(--warning-color, #ffa600)", away: "var(--secondary-text-color, #727272)" };
 
 const STYLE = `<style>
@@ -197,7 +200,7 @@ class HomeOrAwayDiagnostics extends HTMLElement {
 
   // Kept apart from the other sections, so that typing is not interrupted.
   _updateTest(t, state) {
-    const check = state?.attributes.phone_check;
+    const check = PHONE_CHECK ? state?.attributes.phone_check : undefined;
     this._test.style.display = check ? "" : "none";
     this._checked = check ? state : null;
     if (!check) return;
