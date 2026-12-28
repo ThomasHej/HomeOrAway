@@ -1,6 +1,5 @@
 """Setup, run inside a real Home Assistant."""
 
-from datetime import timedelta
 import time
 from types import SimpleNamespace
 
@@ -8,15 +7,17 @@ import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     MockUser,
-    async_fire_time_changed,
     async_mock_service,
 )
+from pytest_homeassistant_custom_component.components.recorder.common import (
+    async_wait_recording_done,
+)
 
+from custom_components.home_or_away.past import last_opened, unchanged_since
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
-from homeassistant.util import dt as dt_util
 
 DOMAIN = "home_or_away"
 UUID_1 = "00000000-0000-0000-0000-000000000001"
@@ -301,23 +302,32 @@ async def test_old_detail_sensor_is_removed(hass, anna):
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_door_time_survives_a_reload(hass, anna):
+async def test_times_come_from_history(hass, anna):
+    for state in ("off", "on", "off"):
+        hass.states.async_set("binary_sensor.front", state)
+        await hass.async_block_till_done()
+    for name in ("Elsewhere", "HomeNet", "unavailable", "HomeNet"):
+        hass.states.async_set("sensor.wifi", name)
+        await hass.async_block_till_done()
+    hass.states.async_set("binary_sensor.back", "off")
+    await async_wait_recording_done(hass)
+
     entry = await add_integration(hass)
-    await add_person(hass, entry, anna, INPUT)
-    hass.states.async_set("binary_sensor.front", "off")
-    hass.states.async_set("binary_sensor.front", "on")
-    await hass.async_block_till_done()
-    opened = hass.states.get("sensor.anna_presence").attributes["last_door_opened"]
-    assert opened
-    # Let the delayed save happen.
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
-    await hass.async_block_till_done()
+    await add_person(
+        hass, entry, anna, {**INPUT, "wifi_entity": "sensor.wifi", "ssid": "HomeNet"}
+    )
+    attributes = hass.states.get("sensor.anna_presence").attributes
+    assert attributes["last_door_opened"]
+    assert attributes["wifi_since"]
 
-    assert await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
-
-    presence = hass.states.get("sensor.anna_presence")
-    assert presence.attributes["last_door_opened"] == opened
+    # Another door has its own history: here none yet.
+    controller = next(iter(entry.runtime_data.values()))
+    assert await last_opened(hass, ["binary_sensor.back"]) is None
+    # No earlier different state: we do not know since when.
+    assert await unchanged_since(
+        hass, "binary_sensor.back", lambda value: value == "off"
+    ) == (True, None)
+    assert controller.last_door == attributes["last_door_opened"]
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 

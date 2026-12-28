@@ -15,7 +15,7 @@ const T = {
   triggers: (n, to) => `${n} s triggers ${to}`,
   back: "Detection of returning home", wifiConnected: "Wi-Fi connected", btReceived: "Bluetooth received",
   armed: "Will unlock on return", lastReturn: "Last return", dry: "Dry run: the door is not unlocked",
-  yes: "Yes", no: "No", never: "never", connected: "Connected", disconnected: "Not connected",
+  yes: "Yes", no: "No", never: "never", unknown: "unknown", connected: "Connected", disconnected: "Not connected",
   open: "Open", closed: "Closed", locked: "Locked", unlocked: "Unlocked",
   and: "and", units: { day: ["day", "days"], hour: ["hour", "hours"], minute: ["minute", "minutes"], second: ["s", "s"] },
   missing: "Home Or Away is not set up.", notSetUp: "not set up", openIt: "Open Home Or Away",
@@ -196,7 +196,7 @@ class HomeOrAwayDiagnostics extends HTMLElement {
       {
         title: t.door, action: button(a.doors[0]?.entity_id, t.details),
         body: a.doors.map((door) => row(door.name, word(door.state))).join("")
-          + row(t.opened, ago(a.last_door_opened))
+          + row(t.opened, a.last_door_opened ? ago(a.last_door_opened) : t.unknown)
           + (a.lock_entity ? row(t.lock, word(a.lock_state)) : ""),
       },
       {
@@ -212,8 +212,9 @@ class HomeOrAwayDiagnostics extends HTMLElement {
       {
         title: t.wifi, action: button(a.wifi_entity, t.details),
         body: row(t.wifi, wifi, a.wifi_connected != null && a.wifi_value && word(a.wifi_value))
-          + (a.wifi_connected != null && a.wifi_since
-            ? row(a.wifi_connected ? t.connectedFor : t.disconnectedFor, duration(t, secondsSince(a.wifi_since))) : ""),
+          + (a.wifi_connected != null
+            ? row(a.wifi_connected ? t.connectedFor : t.disconnectedFor,
+              a.wifi_since ? duration(t, secondsSince(a.wifi_since)) : t.unknown) : ""),
       },
       {
         title: t.zone, action: button(a.zone_problem === "not_configured" ? null : a.tracker_entity, t.details),

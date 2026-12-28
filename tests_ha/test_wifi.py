@@ -1,16 +1,10 @@
 """The Wi-Fi name list, read from a real recorder database."""
 
-import pytest
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
 from custom_components.home_or_away.wifi import recent_networks
-
-
-@pytest.fixture(autouse=True)
-def _setup(recorder_mock, enable_custom_integrations):
-    """The recorder has to be set up before hass."""
 
 
 async def test_recent_networks(hass):

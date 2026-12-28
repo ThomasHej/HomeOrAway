@@ -47,6 +47,7 @@ from .const import (
     EVENT_UNLOCK,
 )
 from .machine import AWAY, HOME, LEAVING, PRESENCE, Machine, Timing
+from .past import last_opened, unchanged_since
 
 _LOGGER = logging.getLogger(__name__)
 # The entries that have asked for verbose logging.
@@ -126,10 +127,15 @@ class Controller:
         self.since = saved.get("since") or dt_util.utcnow().isoformat()
         self._zone_inside = saved.get("zone_inside")
         self._zone_since = saved.get("zone_since")
-        self._wifi_known = saved.get("wifi_known")
-        self._wifi_since = saved.get("wifi_since")
-        # HA forgets when entities last changed at a restart, so we keep it.
-        self.last_door = saved.get("last_door")
+        # HA forgets when entities last changed at a restart; its history
+        # does not. Reading it also follows a change of door or tracker.
+        if opened := await last_opened(self.hass, self._doors):
+            self.last_door = opened.isoformat()
+        if wifi := self.conf.get(CONF_WIFI):
+            self._wifi_known, since = await unchanged_since(
+                self.hass, wifi, self._wifi_means
+            )
+            self._wifi_since = since.isoformat() if since else None
 
         self._unsubs.append(
             async_track_state_change_event(
@@ -193,12 +199,16 @@ class Controller:
             return None
         if (state := self.hass.states.get(entity_id)) is None:
             return None
+        return self._wifi_means(state.state)
+
+    def _wifi_means(self, value: str) -> bool | None:
+        """Whether this state of the Wi-Fi entity means connected at home."""
         # Unknown is not the same as disconnected.
-        if state.state in ("unknown", "unavailable"):
+        if value in ("unknown", "unavailable", ""):
             return None
         if ssid := self.conf.get(CONF_SSID):
-            return state.state == ssid
-        return state.state in ("home", "on")
+            return value == ssid
+        return value in ("home", "on")
 
     def _read_inside(self) -> bool | None:
         if not (tracker_id := self.conf.get(CONF_TRACKER)):
@@ -282,8 +292,10 @@ class Controller:
             self._zone_inside = self.inside
             self._zone_since = dt_util.utcnow().isoformat()
         if self.wifi is not None and self.wifi != self._wifi_known:
+            # The first answer is not a change: we do not know when it began.
+            if self._wifi_known is not None:
+                self._wifi_since = dt_util.utcnow().isoformat()
             self._wifi_known = self.wifi
-            self._wifi_since = dt_util.utcnow().isoformat()
         self._log_changes(now)
         if unlock:
             self.last_unlock = dt_util.utcnow().isoformat()
@@ -295,14 +307,7 @@ class Controller:
             elif before == AWAY:
                 self._set_transmitter(True)
 
-        published = (
-            after,
-            self.machine.armed,
-            self.last_unlock,
-            self.last_door,
-            self._zone_since,
-            self._wifi_since,
-        )
+        published = (after, self.machine.armed, self.last_unlock, self._zone_since)
         if published != self._published:
             self._published = published
             self._store.async_delay_save(
@@ -313,9 +318,6 @@ class Controller:
                     "since": self.since,
                     "zone_inside": self._zone_inside,
                     "zone_since": self._zone_since,
-                    "wifi_known": self._wifi_known,
-                    "wifi_since": self._wifi_since,
-                    "last_door": self.last_door,
                 },
                 1,
             )
