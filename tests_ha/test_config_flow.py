@@ -151,8 +151,10 @@ async def test_each_user_has_own_settings_and_sensors(hass, anna, bo):
     for name, user in (("anna", anna), ("bo", bo)):
         assert hass.states.get(f"sensor.{name}_presence").state == "home"
         assert hass.states.get(f"sensor.{name}_presence").name == f"{name.title()} presence"
-        detail = hass.states.get(f"sensor.{name}_presence_details")
-        assert detail.attributes["user_id"] == user.id
+        presence = hass.states.get(f"sensor.{name}_presence")
+        assert presence.attributes["user_id"] == user.id
+        assert presence.attributes["doors"][0]["entity_id"] == "binary_sensor.front"
+        assert hass.states.get(f"sensor.{name}_presence_details") is None
     assert [c.machine.timing.silence for c in entry.runtime_data.values()] == [120, 200]
 
     subentry = next(iter(entry.subentries.values()))
@@ -186,9 +188,8 @@ async def test_a_setup_can_be_deleted(hass, anna, bo):
     await hass.async_block_till_done()
 
     registry = er.async_get(hass)
-    for sensor in ("sensor.anna_presence", "sensor.anna_presence_details"):
-        assert hass.states.get(sensor) is None
-        assert registry.async_get(sensor) is None
+    assert hass.states.get("sensor.anna_presence") is None
+    assert registry.async_get("sensor.anna_presence") is None
     assert hass.states.get("sensor.bo_presence").state == "home"
     assert len(entry.runtime_data) == 1
     # The user is free to be set up again.
@@ -275,20 +276,25 @@ async def test_old_setups_become_one_person_each(hass, anna):
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_old_detail_sensor_is_renamed(hass, anna):
+async def test_old_detail_sensor_is_removed(hass, anna):
     entry = await add_integration(hass)
     await add_person(hass, entry, anna, INPUT)
     registry = er.async_get(hass)
-    registry.async_update_entity(
-        "sensor.anna_presence_details", new_entity_id="sensor.anna_home_or_away"
+    subentry_id = next(iter(entry.subentries))
+    registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        f"{subentry_id}_state",
+        config_entry=entry,
+        config_subentry_id=subentry_id,
+        suggested_object_id="anna_presence_details",
     )
-    await hass.async_block_till_done()
 
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
 
-    assert registry.async_get("sensor.anna_home_or_away") is None
-    assert hass.states.get("sensor.anna_presence_details").state == "home"
+    assert registry.async_get("sensor.anna_presence_details") is None
+    assert hass.states.get("sensor.anna_presence").state == "home"
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 

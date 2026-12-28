@@ -87,6 +87,12 @@ class Controller:
         self._logged: dict = {}
         self._next_signal_log = 0.0
         self.last_door: str | None = None
+        # When presence last changed. Kept across restarts.
+        self.since: str | None = None
+        self._leaving_until: str | None = None
+        self._heard_since: str | None = None
+        # (when last heard on the monotonic clock, the same as a timestamp)
+        self._silent_since: tuple[float, str] | None = None
         self.last_door_result: str | None = None
 
     async def async_start(self) -> None:
@@ -111,6 +117,7 @@ class Controller:
             saved.get("armed", False),
         )
         self.last_unlock = saved.get("last_unlock")
+        self.since = saved.get("since") or dt_util.utcnow().isoformat()
 
         self._unsubs.append(
             async_track_state_change_event(
@@ -211,6 +218,9 @@ class Controller:
         self.last_door = dt_util.utcnow().isoformat()
         if self.machine.state == LEAVING:
             self.last_door_result = "leaving timer started"
+            self._leaving_until = (
+                dt_util.utcnow() + timedelta(seconds=self.conf[CONF_DOOR_WATCH])
+            ).isoformat()
         elif self.machine.state == HOME:
             self.last_door_result = "ignored, phone not heard"
         else:
@@ -252,6 +262,9 @@ class Controller:
             inside=self.inside,
         )
         after = self.machine.state
+        self._track_reception(now)
+        if PRESENCE[before] != PRESENCE[after]:
+            self.since = dt_util.utcnow().isoformat()
         self._log_changes(now)
         if unlock:
             self.last_unlock = dt_util.utcnow().isoformat()
@@ -271,6 +284,7 @@ class Controller:
                     "state": self.machine.state,
                     "armed": self.machine.armed,
                     "last_unlock": self.last_unlock,
+                    "since": self.since,
                 },
                 1,
             )
@@ -302,41 +316,64 @@ class Controller:
             return "not_configured"
         return "no_position" if self.inside is None else None
 
-    def diagnostics(self, now: float) -> dict:
-        """Everything the decision depends on, for the sensor's attributes.
+    def _track_reception(self, now: float) -> None:
+        """Timestamps the card can count from, so seconds need no state writes."""
+        silent = self.machine.silent(now)
+        if self.ble_present:
+            self._silent_since = None
+            if self._heard_since is None:
+                self._heard_since = dt_util.utcnow().isoformat()
+            return
+        # Short gaps do not start the reception over.
+        if silent >= self.conf[CONF_SILENCE]:
+            self._heard_since = None
+        heard = self.machine.last_heard
+        if self._silent_since is None or self._silent_since[0] != heard:
+            since = dt_util.utcnow() - timedelta(seconds=silent)
+            self._silent_since = (heard, since.isoformat())
 
-        Ages are in steps of 5 s to limit how often the sensor is written.
-        """
-        remaining = self.machine.remaining(now)
-        lock = self.conf.get(CONF_LOCK)
+    def diagnostics(self, now: float) -> dict:
+        """Everything the decision depends on, for the sensor's attributes."""
         wifi = self.conf.get(CONF_WIFI)
         phone = transmitters(self.hass).get(self.conf[CONF_BEACON].lower())
+        doors = []
+        for door in self._doors:
+            name, state = self._describe(door)
+            doors.append({"entity_id": door, "name": name, "state": state})
+        lock = self.conf.get(CONF_LOCK)
         return {
             "person": self.name,
-            "presence": PRESENCE[self.machine.state],
             "user_id": self.conf.get(CONF_USER),
+            "detail": self.machine.state,
+            "since": self.since,
             "ble_heard": self.ble_present,
             "ble_signal": self.rssi,
             "ble_min_signal": self.conf[CONF_MIN_RSSI],
-            "ble_silent_seconds": int(self.machine.silent(now) // 5 * 5),
-            "ble_timeout_seconds": self.conf[CONF_SILENCE],
-            "unlock_on_return": self.machine.armed,
+            "ble_heard_since": self._heard_since if self.ble_present else None,
+            "ble_silent_since": (
+                self._silent_since[1] if self._silent_since else None
+            ),
             "ble_receiver": self._receiver() if self.ble_present else None,
             "bluetooth_receivers": bluetooth.async_scanner_count(
                 self.hass, connectable=False
             ),
-            "phone_transmitter": phone.state if phone else None,
-            "doors": dict(self._describe(door) for door in self._doors),
+            "door_silence_seconds": self.conf[CONF_DOOR_SILENCE],
+            "silence_seconds": self.conf[CONF_SILENCE],
+            "leaving_until": (
+                self._leaving_until if self.machine.state == LEAVING else None
+            ),
+            "unlock_on_return": self.machine.armed,
+            "doors": doors,
+            "lock_entity": lock,
             "lock_state": self._describe(lock)[1] if lock else None,
-            "wifi_connected": self.wifi if self.conf.get(CONF_WIFI) else None,
+            "transmitter_entity": phone.entity_id if phone else None,
+            "wifi_entity": wifi,
+            "wifi_connected": self.wifi if wifi else None,
+            "wifi_value": self._describe(wifi)[1] if wifi else None,
+            "tracker_entity": self.conf.get(CONF_TRACKER),
             "inside_zone": self.inside,
             "zone_problem": self._zone_problem(),
-            "wifi_value": self._describe(wifi)[1] if wifi else None,
-            "leaving_seconds_left": (
-                None if remaining is None else int(remaining // 5 * 5)
-            ),
             "last_door_opened": self.last_door,
-            "last_door_result": self.last_door_result,
             "last_unlock": self.last_unlock,
             "dry_run": self.conf[CONF_DRY_RUN],
         }

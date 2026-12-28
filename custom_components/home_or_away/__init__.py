@@ -12,7 +12,6 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
-from homeassistant.util import slugify
 
 from .const import (
     CONF_NAME,
@@ -80,24 +79,18 @@ async def _async_convert(hass: HomeAssistant) -> None:
 
 
 @callback
-def _rename_detail_sensors(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """0.11 and 0.12 called them sensor.<name>_home_or_away."""
+def _remove_detail_sensors(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Up to 0.13 there was a second, detailed sensor per person."""
     registry = er.async_get(hass)
-    for subentry in entry.subentries.values():
-        entity_id = registry.async_get_entity_id(
-            "sensor", DOMAIN, f"{subentry.subentry_id}_state"
-        )
-        name = slugify(subentry.title)
-        new_id = f"sensor.{name}_presence_details"
-        # Leave ids the user has chosen, and never take one that is in use.
-        if entity_id == f"sensor.{name}_home_or_away" and not registry.async_get(
-            new_id
+    for subentry_id in entry.subentries:
+        if entity_id := registry.async_get_entity_id(
+            "sensor", DOMAIN, f"{subentry_id}_state"
         ):
-            registry.async_update_entity(entity_id, new_entity_id=new_id)
+            registry.async_remove(entity_id)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HomeOrAwayEntry) -> bool:
-    _rename_detail_sensors(hass, entry)
+    _remove_detail_sensors(hass, entry)
     controllers = {}
     for subentry in entry.subentries.values():
         controller = Controller(hass, subentry)

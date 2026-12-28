@@ -1,42 +1,83 @@
 // "Home Or Away Diagnostics": the live state of everything the integration uses.
 const TEXT = {
   en: {
-    door: "Door", lock: "Lock", heard: "Phone heard", signal: "Signal (needed for home)", armed: "Will unlock on return", settings: "Settings",
-    silent: "Silent for (gone after)", receiver: "Heard by", receivers: "Bluetooth receivers",
-    transmitter: "Phone transmitter", wifi: "Wi-Fi", zone: "In zone",
-    leaving: "Leaving time left", lastDoor: "Door last opened", lastReturn: "Last return",
-    yes: "yes", no: "no", unused: "not used", never: "never", dry: "dry run",
-    connected: "connected", disconnected: "not connected", open: "open", closed: "closed",
-    notSetUp: "not set up", missing: "Home Or Away is not set up.",
+    status: "Current status", changed: "Last change", details: "Details", settings: "Settings",
+    home: "Home", nearby: "Nearby", away: "Away", leaving: "Leaving?",
+    door: "Door", opened: "Last opened", lock: "Lock",
+    bluetooth: "Bluetooth", sender: "Phone transmitter", received: "Signal received", by: "by",
+    strength: "Signal strength", needed: (n) => `at least ${n} for Home`, heardFor: "Received for", silentFor: "No reception",
+    receivers: "Bluetooth receivers", wifi: "Wi-Fi", connectedFor: "Connected for", disconnectedFor: "Not connected for",
+    zone: "Zone", inZone: "In the zone", noPosition: "unknown: the phone has no position", unused: "not set up",
+    leave: "Detection of leaving", doorOpened: "Door has been opened", countdown: "Countdown since the door opened",
+    silentDoor: "No Bluetooth during countdown", silent: "No Bluetooth signal",
+    triggers: (n, to) => `${n} s gives ${to}`,
+    back: "Detection of returning home", wifiConnected: "Wi-Fi connected", btReceived: "Bluetooth received",
+    armed: "Will unlock on return", lastReturn: "Last return", dry: "Dry run: the door is not unlocked",
+    yes: "Yes", no: "No", never: "never", connected: "Connected", disconnected: "Not connected",
+    open: "Open", closed: "Closed", locked: "Locked", unlocked: "Unlocked",
+    and: "and", units: { day: ["day", "days"], hour: ["hour", "hours"], minute: ["minute", "minutes"], second: ["s", "s"] },
+    missing: "Home Or Away is not set up.", notSetUp: "not set up", openIt: "Open Home Or Away",
     howTo: (name) => `${name} has no setup yet. An administrator creates it: open Home Or Away below, press "Add person" and choose ${name}.`,
-    open: "Open Home Or Away",
-    presence: "Presence", detail: "Detailed state", noPosition: "unknown: the phone tracker has no position",
-    home: "Home", nearby: "Nearby", away: "Away", leaving_: "Leaving?", away_nearby: "Away, nearby",
-    results: {},
   },
   da: {
-    door: "Dør", lock: "Lås", heard: "Telefon høres", signal: "Signal (krav for hjemme)", armed: "Låser op ved hjemkomst", settings: "Indstillinger",
-    silent: "Stille i (væk efter)", receiver: "Høres af", receivers: "Bluetooth-modtagere",
-    transmitter: "Telefonens sender", wifi: "Wi-Fi", zone: "I zonen",
-    leaving: "Tid tilbage til at gå", lastDoor: "Dør sidst åbnet", lastReturn: "Sidst kommet hjem",
-    yes: "ja", no: "nej", unused: "bruges ikke", never: "aldrig", dry: "testtilstand",
-    connected: "forbundet", disconnected: "ikke forbundet", open: "åben", closed: "lukket",
-    locked: "låst", unlocked: "ulåst",
-    notSetUp: "ikke sat op", missing: "Home Or Away er ikke sat op.",
+    status: "Aktuel status", changed: "Sidst ændret", details: "Detaljer", settings: "Indstillinger",
+    home: "Hjemme", nearby: "I nærheden", away: "Ude", leaving: "På vej ud?",
+    door: "Dør", opened: "Sidst åbnet", lock: "Lås",
+    bluetooth: "Bluetooth", sender: "Telefonens sender", received: "Signal modtages", by: "af",
+    strength: "Signalstyrke", needed: (n) => `mindst ${n} for Hjemme`, heardFor: "Modtaget de sidste", silentFor: "Ingen modtagelse",
+    receivers: "Bluetooth-modtagere", wifi: "Wi-Fi", connectedFor: "Forbundet i", disconnectedFor: "Ikke forbundet i",
+    zone: "Zone", inZone: "I zonen", noPosition: "ukendt: telefonen har ingen position", unused: "ikke sat op",
+    leave: "Registrering af afgang", doorOpened: "Døren har været åbnet", countdown: "Nedtælling siden åbning",
+    silentDoor: "Intet Bluetooth under nedtælling", silent: "Intet Bluetooth-signal",
+    triggers: (n, to) => `${n} s giver ${to}`,
+    back: "Registrering af hjemkomst", wifiConnected: "Wi-Fi forbundet", btReceived: "Bluetooth modtaget",
+    armed: "Låser op ved hjemkomst", lastReturn: "Sidst kommet hjem", dry: "Testtilstand: døren låses ikke op",
+    yes: "Ja", no: "Nej", never: "aldrig", connected: "Forbundet", disconnected: "Ikke forbundet",
+    open: "Åben", closed: "Lukket", locked: "Låst", unlocked: "Ulåst",
+    and: "og", units: { day: ["dag", "dage"], hour: ["time", "timer"], minute: ["minut", "minutter"], second: ["sek", "sek"] },
+    missing: "Home Or Away er ikke sat op.", notSetUp: "ikke sat op", openIt: "Åbn Home Or Away",
     howTo: (name) => `${name} er ikke sat op endnu. En administrator opretter det: åbn Home Or Away herunder, tryk på "Add person" og vælg ${name}.`,
-    open: "Åbn Home Or Away",
-    presence: "Tilstedeværelse", detail: "Detaljeret status", noPosition: "ukendt: telefonens tracker har ingen position",
-    home: "Hjemme", nearby: "I nærheden", away: "Ude", leaving_: "På vej ud?", away_nearby: "Ude, i nærheden",
-    results: {
-      "leaving timer started": "nedtælling startet",
-      "ignored, phone not heard": "ignoreret, telefonen høres ikke",
-      "ignored, already away": "ignoreret, allerede ude",
-    },
   },
 };
 
+const COLORS = { home: "var(--success-color, #43a047)", nearby: "var(--warning-color, #ffa600)", away: "var(--secondary-text-color, #727272)" };
+
+const STYLE = `<style>
+  .hoa select { width:100%; box-sizing:border-box; padding:8px; font:inherit; border-radius:8px;
+    border:1px solid var(--divider-color); color:var(--primary-text-color); background:var(--card-background-color); }
+  .hoa section { margin-top:12px; padding:10px 12px; border:1px solid var(--divider-color); border-radius:10px; }
+  .hoa header { display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; }
+  .hoa h3 { margin:0; font-size:1em; font-weight:600; }
+  .hoa button { background:none; border:0; padding:2px 0 2px 12px; font:inherit; font-size:.9em; cursor:pointer; color:var(--primary-color); }
+  .hoa .row { display:flex; justify-content:space-between; gap:12px; padding:2px 0; }
+  .hoa .row > span:first-child, .hoa small { color:var(--secondary-text-color); }
+  .hoa .row > span:last-child { text-align:right; }
+  .hoa .big { font-size:1.8em; font-weight:600; }
+  .hoa .dry { margin-top:12px; color:var(--warning-color, #ffa600); }
+  .hoa .foot { margin-top:12px; text-align:right; }
+  .hoa a { color:var(--primary-color); }
+</style>`;
+
 const escape = (value) =>
   String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const row = (label, value, note) =>
+  `<div class="row"><span>${escape(label)}</span><span>${escape(value)}${note ? ` <small>(${escape(note)})</small>` : ""}</span></div>`;
+const button = (entity, text) =>
+  entity ? `<button data-entity="${escape(entity)}">${escape(text)}</button>` : "";
+const secondsSince = (time) => Math.max(0, Math.floor((Date.now() - Date.parse(time)) / 1000));
+
+// "7 timer og 3 minutter": the two largest units are enough.
+const duration = (t, seconds) => {
+  const parts = [];
+  let rest = seconds;
+  for (const [unit, size] of [["day", 86400], ["hour", 3600], ["minute", 60], ["second", 1]]) {
+    const count = Math.floor(rest / size);
+    rest -= count * size;
+    if (unit === "second" && seconds >= 3600) continue;
+    if (count || (unit === "second" && !parts.length)) parts.push(`${count} ${t.units[unit][count === 1 ? 0 : 1]}`);
+  }
+  return parts.slice(0, 2).join(` ${t.and} `);
+};
 
 class HomeOrAwayDiagnostics extends HTMLElement {
   static getStubConfig() {
@@ -48,7 +89,7 @@ class HomeOrAwayDiagnostics extends HTMLElement {
   }
 
   getCardSize() {
-    return 8;
+    return 12;
   }
 
   set hass(hass) {
@@ -56,9 +97,54 @@ class HomeOrAwayDiagnostics extends HTMLElement {
     this._update();
   }
 
+  // Seconds tick between the sensor's updates.
+  connectedCallback() {
+    this._timer = setInterval(() => this._hass && this._update(), 1000);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+  }
+
+  _build() {
+    this.innerHTML = `${STYLE}<ha-card header="Home Or Away"><div class="card-content hoa">
+      <select></select><main></main></div></ha-card>`;
+    this._list = this.querySelector("select");
+    this._main = this.querySelector("main");
+    this._list.addEventListener("change", () => {
+      this._selected = this._list.value;
+      this._update();
+    });
+    // Opens Home Assistant's own dialog, which has the history.
+    this._main.addEventListener("click", (event) => {
+      const entityId = event.target.dataset?.entity;
+      if (!entityId) return;
+      this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId } }));
+    });
+  }
+
+  // Only what changed is redrawn, so that a button is not replaced under your finger.
+  _draw(parts) {
+    const box = (part) => (part.title
+      ? `<section><header><h3>${escape(part.title)}</h3>${part.action || ""}</header><div></div></section>`
+      : "<div></div>");
+    const frame = parts.map(box).join("");
+    if (frame !== this._frame) {
+      this._main.innerHTML = this._frame = frame;
+      this._bodies = [];
+    }
+    const nodes = this._main.children;
+    parts.forEach((part, i) => {
+      if (this._bodies[i] === part.body) return;
+      this._bodies[i] = part.body;
+      (part.title ? nodes[i].lastElementChild : nodes[i]).innerHTML = part.body;
+    });
+  }
+
   _update() {
     const hass = this._hass;
     const t = TEXT[hass.language] || TEXT.en;
+    if (!this._list) this._build();
     const people = Object.values(hass.states).filter(
       (s) => s.attributes.unlock_on_return !== undefined);
     // Users without a setup are known from the Person linked to them.
@@ -79,18 +165,7 @@ class HomeOrAwayDiagnostics extends HTMLElement {
       entries.find((e) => e.key === this._config.entity) ||
       entries.find((e) => e.user === hass.user?.id) ||
       entries[0];
-    if (!this._body) {
-      this.innerHTML = `<ha-card header="Home Or Away"><div class="card-content">
-        <select style="width:100%;margin-bottom:12px;padding:6px;font:inherit;color:var(--primary-text-color);background:var(--card-background-color)"></select>
-        <div></div></div></ha-card>`;
-      this._list = this.querySelector("select");
-      this._body = this.querySelector("select + div");
-      this._list.addEventListener("change", () => {
-        this._selected = this._list.value;
-        this._update();
-      });
-    }
-    // Only redraw what changed: rebuilding an open list would close it.
+    // Rebuilding an open list would close it.
     const options = entries
       .map((e) => `<option value="${escape(e.key)}">${escape(e.name)}${e.state ? "" : ` (${t.notSetUp})`}</option>`)
       .join("");
@@ -98,57 +173,95 @@ class HomeOrAwayDiagnostics extends HTMLElement {
     this._list.style.display = entries.length ? "" : "none";
     if (shown) this._list.value = shown.key;
     const link = (text) =>
-      `<div style="margin-top:12px;text-align:right"><a href="/config/integrations/integration/home_or_away" style="color:var(--primary-color)">${text}</a></div>`;
-    const body = shown?.state?.attributes.doors
-      ? this._person(hass, t, shown.state) + link(`${t.settings} ⚙`)
-      : shown ? `<div>${escape(t.howTo(shown.name))}</div>${link(t.open)}` : t.missing;
-    if (body !== this._html) this._body.innerHTML = this._html = body;
+      `<div class="foot"><a href="/config/integrations/integration/home_or_away">${escape(text)}</a></div>`;
+    if (shown?.state) {
+      this._draw([...this._sections(hass, t, shown.state), { body: link(`${t.settings} ⚙`) }]);
+    } else {
+      this._draw([{ body: shown ? `<p>${escape(t.howTo(shown.name))}</p>${link(t.openIt)}` : escape(t.missing) }]);
+    }
   }
 
-  _person(hass, t, state) {
+  _sections(hass, t, state) {
     const a = state.attributes;
-    const or = (value, fallback = "-") => value ?? fallback;
+    const presence = state.state;
     const word = (value) => t[value] || value;
-    const flag = (value, yes, no) => (value == null ? t.unused : value ? yes : no);
+    const yesNo = (value) => (value ? t.yes : t.no);
     const ago = (time) => {
       if (!time) return t.never;
-      const seconds = Math.max(0, (Date.now() - Date.parse(time)) / 1000);
+      const seconds = secondsSince(time);
       const [size, unit] =
         seconds < 60 ? [1, "second"] : seconds < 3600 ? [60, "minute"]
         : seconds < 86400 ? [3600, "hour"] : [86400, "day"];
       return new Intl.RelativeTimeFormat(hass.language).format(-Math.floor(seconds / size), unit);
     };
-    const result = a.last_door_result;
-    const rows = [
-      ...Object.entries(a.doors).map(([name, value]) => [`${t.door}: ${name}`, word(value)]),
-      [t.lock, a.lock_state == null ? t.unused : word(a.lock_state)],
-      [t.heard, a.ble_heard ? t.yes : t.no],
-      [t.signal, `${or(a.ble_signal)} dBm (${a.ble_min_signal})`],
-      [t.silent, `${or(a.ble_silent_seconds)} s (${a.ble_timeout_seconds})`],
-      [t.receiver, or(a.ble_receiver)],
-      [t.receivers, a.bluetooth_receivers],
-      [t.transmitter, or(a.phone_transmitter)],
-      [t.wifi, a.wifi_connected == null ? t.unused
-        : `${a.wifi_connected ? t.connected : t.disconnected} (${or(a.wifi_value)})`],
-      [t.zone, a.zone_problem === "no_position" ? t.noPosition : flag(a.inside_zone, t.yes, t.no)],
-      [t.leaving, `${or(a.leaving_seconds_left)} s`],
-      [t.lastDoor, result ? `${ago(a.last_door_opened)}: ${t.results[result] || result}` : t.never],
-      [t.lastReturn, ago(a.last_unlock)],
-      [t.armed, a.unlock_on_return ? t.yes : t.no],
+    const silent = !a.ble_heard && a.ble_silent_since ? secondsSince(a.ble_silent_since) : 0;
+    const zone = a.zone_problem === "not_configured" ? t.unused
+      : a.zone_problem ? t.noPosition : yesNo(a.inside_zone);
+    const wifi = a.wifi_connected == null ? t.unused
+      : `${a.wifi_connected ? t.connected : t.disconnected}${a.wifi_value ? ` (${word(a.wifi_value)})` : ""}`;
+    const wifiSince = hass.states[a.wifi_entity]?.last_changed;
+    const sender = hass.states[a.transmitter_entity];
+    const sending = sender?.state === "Transmitting";
+    const power = [sender?.attributes["Advertise mode"], sender?.attributes["Transmitting power"]].filter(Boolean).join(", ");
+    const label = a.detail === "leaving" ? t.leaving : word(presence);
+
+    const sections = [
+      {
+        title: t.status, action: button(state.entity_id, t.details),
+        body: `<div class="big" style="color:${COLORS[presence] || "inherit"}">${escape(label)}</div>`
+          + row(t.changed, ago(a.since))
+          + (a.dry_run ? `<div class="dry">${escape(t.dry)}</div>` : ""),
+      },
+      {
+        title: t.door, action: button(a.doors[0]?.entity_id, t.details),
+        body: a.doors.map((door) => row(door.name, word(door.state))).join("")
+          + row(t.opened, ago(a.last_door_opened))
+          + (a.lock_entity ? row(t.lock, word(a.lock_state)) : ""),
+      },
+      {
+        title: t.bluetooth, action: button(a.transmitter_entity, t.details),
+        body: row(t.sender, sender ? (sending ? t.yes : `${t.no} (${sender.state})`) : "-", sending && power)
+          + row(t.received, a.ble_heard ? `${t.yes}${a.ble_receiver ? ` (${t.by} ${a.ble_receiver})` : ""}` : t.no)
+          + (a.ble_heard
+            ? row(t.strength, `${a.ble_signal} dBm`, t.needed(a.ble_min_signal))
+              + (a.ble_heard_since ? row(t.heardFor, duration(t, secondsSince(a.ble_heard_since))) : "")
+            : row(t.silentFor, duration(t, silent), t.triggers(a.silence_seconds, t.nearby)))
+          + row(t.receivers, a.bluetooth_receivers),
+      },
+      {
+        title: t.wifi, action: button(a.wifi_entity, t.details),
+        body: row(t.wifi, wifi)
+          + (a.wifi_connected != null && wifiSince
+            ? row(a.wifi_connected ? t.connectedFor : t.disconnectedFor, duration(t, secondsSince(wifiSince))) : ""),
+      },
+      {
+        title: t.zone, action: button(a.zone_problem === "not_configured" ? null : a.tracker_entity, t.details),
+        body: row(t.inZone, zone),
+      },
     ];
-    const presence = a.presence;
-    const detail = state.state === "leaving" ? t.leaving_ : t[state.state] || state.state;
-    const top = [[t.presence, t[presence] || presence || "-"], [t.detail, detail]]
-      .map(([name, value]) =>
-        `<div style="flex:1"><div style="color:var(--secondary-text-color)">${escape(name)}</div><div style="font-size:1.6em">${escape(value)}</div></div>`)
-      .join("");
-    const body = rows
-      .map(([name, value]) =>
-        `<tr><td style="padding:3px 12px 3px 0;color:var(--secondary-text-color)">${escape(name)}</td><td>${escape(value)}</td></tr>`)
-      .join("");
-    return `<div style="display:flex;gap:12px;margin-bottom:12px">${top}</div>
-      ${a.dry_run ? `<div style="margin-bottom:8px">(${t.dry})</div>` : ""}
-      <table style="width:100%;border-collapse:collapse">${body}</table>`;
+
+    if (presence === "home") {
+      const left = a.leaving_until ? Math.ceil((Date.parse(a.leaving_until) - Date.now()) / 1000) : 0;
+      sections.push({
+        title: t.leave,
+        body: row(t.doorOpened, yesNo(left > 0))
+          + (left > 0
+            ? row(t.countdown, `${left} s`)
+              + row(t.silentDoor, `${silent} s`, t.triggers(a.door_silence_seconds, t.nearby))
+            : "")
+          + row(t.silent, duration(t, silent), t.triggers(a.silence_seconds, t.nearby)),
+      });
+    } else {
+      sections.push({
+        title: t.back,
+        body: row(t.inZone, zone, `${t.yes} → ${t.nearby}`)
+          + row(t.wifiConnected, a.wifi_connected == null ? t.unused : yesNo(a.wifi_connected), `${t.yes} → ${t.nearby}`)
+          + row(t.btReceived, yesNo(a.ble_heard), `${t.yes} → ${t.home}`)
+          + row(t.armed, yesNo(a.unlock_on_return))
+          + row(t.lastReturn, ago(a.last_unlock)),
+      });
+    }
+    return sections;
   }
 }
 

@@ -110,12 +110,10 @@ are true:
 | Leave without the door sensor reporting, stay in the zone | Home again, no unlock |
 | Same, but you go outside the zone | Unlocks |
 
-Each user gets two sensors, named after the person:
-
-- `sensor.thomas_presence` ("Thomas presence"): Home, Nearby or Away. Use it in
-  automations and on dashboards.
-- `sensor.thomas_presence_details` ("Thomas presence details"): the detailed
-  state and diagnostics.
+Each user gets one sensor, named after the person:
+`sensor.thomas_presence` ("Thomas presence"), with the value Home, Nearby or
+Away. Use it in automations and on dashboards. Its attributes hold the
+diagnostics shown by the card.
 
 To show each person's presence on a dashboard, add an *Entities* card:
 
@@ -127,12 +125,6 @@ entities:
   - entity: sensor.peter_presence
     name: Peter
 ```
-
-| Presence | Detailed state |
-|---|---|
-| Home (`home`) | Home, Leaving? (the door watch) |
-| Nearby (`nearby`) | Away, nearby |
-| Away (`away`) | Away |
 
 ## Requirements
 
@@ -217,9 +209,21 @@ On a dashboard: *Edit → Add card*, search for **Home Or Away Diagnostics**.
 Reload the browser (or restart the app) if it is not listed after an update.
 In YAML it is `type: custom:home-or-away-diagnostics`.
 
-Choose the user at the top of the card; it starts with yourself. It shows the doors, lock, phone signal and receiver, transmitter, Wi-Fi, zone,
-leaving countdown and the last door and return events, in English or Danish.
-Times in seconds move in steps of 5.
+Choose the user at the top of the card; it starts with yourself. The card is in
+English or Danish and has these sections:
+
+- **Current status**: Home, Nearby or Away, and since when.
+- **Door**: each door, when it was last opened, and the lock.
+- **Bluetooth**: whether the phone's transmitter is on, whether it is heard, by
+  which receiver, the signal strength, and for how long it has been heard or
+  silent.
+- **Wi-Fi** and **Zone**.
+- **Detection of leaving** (when Home): the countdown after the door opens and
+  how long the phone has been silent.
+- **Detection of returning** (when Nearby or Away): zone, Wi-Fi and Bluetooth,
+  and whether the door will unlock.
+
+*Details* opens Home Assistant's own dialog for that entity, with its history.
 
 ## Verbose logging
 
@@ -235,7 +239,7 @@ Person linked to the user). Change them later with the cog next to the name, or
 through the *Settings* link on the diagnostics card.
 
 To **delete** someone's setup, use the menu (⋮) next to the name and choose
-*Delete*. Their two sensors are removed; other people are not affected.
+*Delete*. Their sensor is removed; other people are not affected.
 
 With two people, **either one opening the door** counts for both. If the other
 person is at home and their phone goes quiet for 30 s or more just after, it
