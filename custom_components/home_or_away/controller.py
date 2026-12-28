@@ -93,6 +93,9 @@ class Controller:
         # The last known answer to "inside the zone?" and when it began.
         self._zone_inside: bool | None = None
         self._zone_since: str | None = None
+        # The same for "connected to the home Wi-Fi?".
+        self._wifi_known: bool | None = None
+        self._wifi_since: str | None = None
         self._heard_since: str | None = None
         # (when last heard on the monotonic clock, the same as a timestamp)
         self._silent_since: tuple[float, str] | None = None
@@ -123,6 +126,10 @@ class Controller:
         self.since = saved.get("since") or dt_util.utcnow().isoformat()
         self._zone_inside = saved.get("zone_inside")
         self._zone_since = saved.get("zone_since")
+        self._wifi_known = saved.get("wifi_known")
+        self._wifi_since = saved.get("wifi_since")
+        # HA forgets when entities last changed at a restart, so we keep it.
+        self.last_door = saved.get("last_door")
 
         self._unsubs.append(
             async_track_state_change_event(
@@ -274,6 +281,9 @@ class Controller:
         if self.inside is not None and self.inside != self._zone_inside:
             self._zone_inside = self.inside
             self._zone_since = dt_util.utcnow().isoformat()
+        if self.wifi is not None and self.wifi != self._wifi_known:
+            self._wifi_known = self.wifi
+            self._wifi_since = dt_util.utcnow().isoformat()
         self._log_changes(now)
         if unlock:
             self.last_unlock = dt_util.utcnow().isoformat()
@@ -285,7 +295,14 @@ class Controller:
             elif before == AWAY:
                 self._set_transmitter(True)
 
-        published = (after, self.machine.armed, self.last_unlock, self._zone_since)
+        published = (
+            after,
+            self.machine.armed,
+            self.last_unlock,
+            self.last_door,
+            self._zone_since,
+            self._wifi_since,
+        )
         if published != self._published:
             self._published = published
             self._store.async_delay_save(
@@ -296,6 +313,9 @@ class Controller:
                     "since": self.since,
                     "zone_inside": self._zone_inside,
                     "zone_since": self._zone_since,
+                    "wifi_known": self._wifi_known,
+                    "wifi_since": self._wifi_since,
+                    "last_door": self.last_door,
                 },
                 1,
             )
@@ -381,6 +401,7 @@ class Controller:
             "wifi_entity": wifi,
             "wifi_connected": self.wifi if wifi else None,
             "wifi_value": self._describe(wifi)[1] if wifi else None,
+            "wifi_since": self._wifi_since if self.wifi is not None else None,
             "tracker_entity": self.conf.get(CONF_TRACKER),
             "inside_zone": self.inside,
             "zone_since": self._zone_since if self.inside is not None else None,

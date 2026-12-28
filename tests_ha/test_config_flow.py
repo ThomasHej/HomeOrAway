@@ -1,5 +1,6 @@
 """Setup, run inside a real Home Assistant."""
 
+from datetime import timedelta
 import time
 from types import SimpleNamespace
 
@@ -7,6 +8,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     MockUser,
+    async_fire_time_changed,
     async_mock_service,
 )
 
@@ -14,6 +16,7 @@ from homeassistant.config_entries import SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 
 DOMAIN = "home_or_away"
 UUID_1 = "00000000-0000-0000-0000-000000000001"
@@ -295,6 +298,26 @@ async def test_old_detail_sensor_is_removed(hass, anna):
 
     assert registry.async_get("sensor.anna_presence_details") is None
     assert hass.states.get("sensor.anna_presence").state == "home"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_door_time_survives_a_reload(hass, anna):
+    entry = await add_integration(hass)
+    await add_person(hass, entry, anna, INPUT)
+    hass.states.async_set("binary_sensor.front", "off")
+    hass.states.async_set("binary_sensor.front", "on")
+    await hass.async_block_till_done()
+    opened = hass.states.get("sensor.anna_presence").attributes["last_door_opened"]
+    assert opened
+    # Let the delayed save happen.
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
+    await hass.async_block_till_done()
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    presence = hass.states.get("sensor.anna_presence")
+    assert presence.attributes["last_door_opened"] == opened
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 

@@ -181,7 +181,6 @@ class HomeOrAwayDiagnostics extends HTMLElement {
       : a.zone_problem ? t.noPosition : yesNo(a.inside_zone);
     const wifi = a.wifi_connected == null ? t.unused
       : a.wifi_connected ? t.connected : t.disconnected;
-    const wifiSince = hass.states[a.wifi_entity]?.last_changed;
     const sender = hass.states[a.transmitter_entity];
     const sending = sender?.state === "Transmitting";
     const power = [sender?.attributes["Advertise mode"], sender?.attributes["Transmitting power"]].filter(Boolean).join(", ");
@@ -213,8 +212,8 @@ class HomeOrAwayDiagnostics extends HTMLElement {
       {
         title: t.wifi, action: button(a.wifi_entity, t.details),
         body: row(t.wifi, wifi, a.wifi_connected != null && a.wifi_value && word(a.wifi_value))
-          + (a.wifi_connected != null && wifiSince
-            ? row(a.wifi_connected ? t.connectedFor : t.disconnectedFor, duration(t, secondsSince(wifiSince))) : ""),
+          + (a.wifi_connected != null && a.wifi_since
+            ? row(a.wifi_connected ? t.connectedFor : t.disconnectedFor, duration(t, secondsSince(a.wifi_since))) : ""),
       },
       {
         title: t.zone, action: button(a.zone_problem === "not_configured" ? null : a.tracker_entity, t.details),
