@@ -36,6 +36,8 @@ INPUT = {
     "min_away": 30,
     "door_memory": 300,
     "away_after": 600,
+    "home_hold": 60,
+    "zone_delay": 60,
     "min_rssi": -100,
     "dry_run": True,
     "control_transmitter": False,
