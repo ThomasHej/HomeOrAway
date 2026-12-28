@@ -131,5 +131,25 @@
         "reconfigure_successful": "Saved"
       }
     }
+  },
+  "services": {
+    "phone_check": {
+      "name": "Phone check test",
+      "description": "Repeatedly asks a phone to send its sensors, and logs what arrives.",
+      "fields": {
+        "entity_id": {
+          "name": "Presence sensor",
+          "description": "Whose phone to ask."
+        },
+        "start": {
+          "name": "Start",
+          "description": "On starts the test, off stops it."
+        },
+        "interval": {
+          "name": "Pause between calls",
+          "description": "Seconds from one call to the next."
+        }
+      }
+    }
   }
 }

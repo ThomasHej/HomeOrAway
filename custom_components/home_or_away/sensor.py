@@ -48,6 +48,7 @@ class PresenceSensor(SensorEntity):
             "bluetooth_receivers",
             "leaving_until",
             "doors",
+            "phone_check",
         }
     )
 

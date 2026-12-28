@@ -1,0 +1,19 @@
+phone_check:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: home_or_away
+          domain: sensor
+    start:
+      required: true
+      selector:
+        boolean:
+    interval:
+      default: 30
+      selector:
+        number:
+          min: 10
+          max: 600
+          unit_of_measurement: s

@@ -5,11 +5,15 @@ from __future__ import annotations
 from pathlib import Path
 from types import MappingProxyType
 
+import voluptuous as vol
+
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_registry as er
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
@@ -43,8 +47,42 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         # The version in the URL makes browsers fetch an updated card.
         version = (await async_get_integration(hass, DOMAIN)).version
         add_extra_js_url(hass, f"{CARD_URL}?v={version}")
+    _register_phone_check(hass)
     await _async_convert(hass)
     return True
+
+
+@callback
+def _register_phone_check(hass: HomeAssistant) -> None:
+    """The card's test of how fast the phone answers."""
+
+    async def phone_check(call: ServiceCall) -> None:
+        entry = er.async_get(hass).async_get(call.data["entity_id"])
+        for config_entry in hass.config_entries.async_loaded_entries(DOMAIN):
+            for subentry_id, controller in config_entry.runtime_data.items():
+                if entry and entry.unique_id == f"{subentry_id}_presence":
+                    if call.data["start"]:
+                        await controller.phone_check.async_start(call.data["interval"])
+                    else:
+                        controller.phone_check.stop()
+                    return
+        raise ServiceValidationError("Not a Home Or Away presence sensor")
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        "phone_check",
+        phone_check,
+        vol.Schema(
+            {
+                vol.Required("entity_id"): cv.entity_id,
+                vol.Required("start"): cv.boolean,
+                vol.Optional("interval", default=30): vol.All(
+                    vol.Coerce(int), vol.Range(min=10, max=600)
+                ),
+            }
+        ),
+    )
 
 
 async def _async_convert(hass: HomeAssistant) -> None:

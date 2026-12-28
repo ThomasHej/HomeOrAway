@@ -51,6 +51,7 @@ from .const import (
 )
 from .machine import AWAY, HOME, LEAVING, PRESENCE, Machine, Timing
 from .past import last_opened, unchanged_since
+from .phone_check import PhoneCheck
 
 _LOGGER = logging.getLogger(__name__)
 # The entries that have asked for verbose logging.
@@ -109,12 +110,28 @@ class Controller:
         # (when last heard on the monotonic clock, the same as a timestamp)
         self._silent_since: tuple[float, str] | None = None
         self.last_door_result: str | None = None
+        self.phone_check: PhoneCheck
 
     async def async_start(self) -> None:
         # HA only records warnings by default, so verbose mode lowers our level.
         if self.conf[CONF_VERBOSE]:
             _VERBOSE.add(self.entry_id)
             _LOGGER.setLevel(logging.DEBUG)
+        phone = transmitters(self.hass).get(self.conf[CONF_BEACON].lower())
+        self.phone_check = PhoneCheck(
+            self.hass,
+            self.conf.get(CONF_NOTIFY),
+            [
+                entity_id
+                for entity_id in (
+                    self.conf.get(CONF_WIFI),
+                    self.conf.get(CONF_TRACKER),
+                    phone.entity_id if phone else None,
+                )
+                if entity_id
+            ],
+            self.signal,
+        )
         saved = await self._store.async_load() or {}
         now = time.monotonic()
         self.machine = Machine(
@@ -190,6 +207,7 @@ class Controller:
 
     @callback
     def async_stop(self) -> None:
+        self.phone_check.stop()
         _VERBOSE.discard(self.entry_id)
         if not _VERBOSE:
             _LOGGER.setLevel(logging.NOTSET)
@@ -472,6 +490,7 @@ class Controller:
             "last_door_opened": self.last_door,
             "last_unlock": self.last_unlock,
             "dry_run": self.conf[CONF_DRY_RUN],
+            "phone_check": self.phone_check.snapshot(),
         }
 
     def _log_changes(self, now: float) -> None:

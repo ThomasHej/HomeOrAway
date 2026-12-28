@@ -374,6 +374,46 @@ async def test_zone_time_comes_from_the_tracker_history(hass, anna):
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+async def test_phone_check(hass, anna):
+    sent = async_mock_service(hass, "notify", "mobile_app_galaxy")
+    hass.states.async_set("sensor.wifi", "HomeNet")
+    entry = await add_integration(hass)
+    await add_person(
+        hass,
+        entry,
+        anna,
+        {
+            **INPUT,
+            "wifi_entity": "sensor.wifi",
+            "ssid": "HomeNet",
+            "notify_service": "mobile_app_galaxy",
+        },
+    )
+
+    async def check(start):
+        await hass.services.async_call(
+            DOMAIN,
+            "phone_check",
+            {"entity_id": "sensor.anna_presence", "start": start},
+            blocking=True,
+        )
+        await hass.async_block_till_done()
+        return hass.states.get("sensor.anna_presence").attributes["phone_check"]
+
+    assert (await check(True))["running"]
+    assert sent[-1].data["message"] == "command_update_sensors"
+
+    hass.states.async_set("sensor.wifi", "<not connected>")
+    await hass.async_block_till_done()
+    hass.states.async_set("sensor.wifi", "<not connected>")
+    await hass.async_block_till_done()
+    log = hass.states.get("sensor.anna_presence").attributes["phone_check"]
+    assert [u["changed"] for u in log["calls"][0]["updates"]] == [True, False]
+
+    assert not (await check(False))["running"]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
 async def test_card_is_served(hass, hass_client):
     assert await async_setup_component(hass, DOMAIN, {})
     client = await hass_client()

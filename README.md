@@ -237,6 +237,12 @@ English and has these sections:
 
 The card and Home Assistant's activity log say **why** presence last changed.
 
+**Phone check test** (bottom of the card, administrators): asks the phone to
+send its sensors again and again, with the pause you choose, and logs what
+arrives after each call. It stops after 20 calls. It runs in Home Assistant, so
+you can walk out and read the log afterwards. It needs a notify service in the
+settings and changes none of the rules.
+
 *Details* opens Home Assistant's own dialog for that entity, with its history.
 
 ## Verbose logging

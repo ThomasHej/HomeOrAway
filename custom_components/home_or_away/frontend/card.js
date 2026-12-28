@@ -23,6 +23,10 @@ const T = {
   armed: "Will unlock on return", lastReturn: "Last return", dry: "Dry run: the door is not unlocked",
   yes: "Yes", no: "No", never: "never", unknown: "unknown", connected: "Connected", disconnected: "Not connected",
   open: "Open", closed: "Closed", locked: "Locked", unlocked: "Unlocked",
+  test: "Phone check test", pause: "Pause between calls (s)", start: "Start", stop: "Stop",
+  testNote: (n) => `Asks the phone to send its sensors, at most ${n} times. It changes no rules.`,
+  noNotify: "Choose a notify service in the settings to use this.",
+  call: "Call", noAnswer: "nothing received", waiting: "waiting…", unchanged: "unchanged",
   and: "and", units: { day: ["day", "days"], hour: ["hour", "hours"], minute: ["minute", "minutes"], second: ["s", "s"] },
   missing: "Home Or Away is not set up.", notSetUp: "not set up", openIt: "Open Home Or Away",
   howTo: (name) => `${name} has no setup yet. An administrator creates it: open Home Or Away below, press "Add person" and choose ${name}.`,
@@ -44,6 +48,9 @@ const STYLE = `<style>
   .hoa .dry { margin-top:12px; color:var(--warning-color, #ffa600); }
   .hoa .foot { margin-top:12px; text-align:right; }
   .hoa a { color:var(--primary-color); }
+  .hoa input { width:5em; font:inherit; padding:4px; color:var(--primary-text-color);
+    background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:6px; }
+  .hoa .call { margin-top:8px; font-weight:600; }
 </style>`;
 
 const escape = (value) =>
@@ -96,7 +103,25 @@ class HomeOrAwayDiagnostics extends HTMLElement {
 
   _build() {
     this.innerHTML = `${STYLE}<ha-card header="Home Or Away"><div class="card-content hoa">
-      <select></select><main></main></div></ha-card>`;
+      <select></select><main></main>
+      <section class="test"><header><h3></h3><button></button></header>
+        <div class="row"><span></span><input type="number" min="10" max="600" value="30"></div>
+        <small></small><div></div></section></div></ha-card>`;
+    this._test = this.querySelector("section.test");
+    this._testTitle = this.querySelector("section.test h3");
+    this._testButton = this.querySelector("section.test button");
+    this._testPause = this.querySelector("section.test span");
+    this._testInput = this.querySelector("section.test input");
+    this._testNote = this.querySelector("section.test small");
+    this._testLog = this.querySelector("section.test small + div");
+    this._testButton.addEventListener("click", () => {
+      const running = this._checked?.attributes.phone_check.running;
+      this._hass.callService("home_or_away", "phone_check", {
+        entity_id: this._checked.entity_id,
+        start: !running,
+        interval: Number(this._testInput.value) || 30,
+      });
+    });
     this._list = this.querySelector("select");
     this._main = this.querySelector("main");
     this._list.addEventListener("change", () => {
@@ -162,11 +187,40 @@ class HomeOrAwayDiagnostics extends HTMLElement {
     if (shown) this._list.value = shown.key;
     const link = (text) =>
       `<div class="foot"><a href="/config/integrations/integration/home_or_away">${escape(text)}</a></div>`;
+    this._updateTest(t, shown?.state);
     if (shown?.state) {
       this._draw([...this._sections(hass, t, shown.state), { body: link(`${t.settings} ⚙`) }]);
     } else {
       this._draw([{ body: shown ? `<p>${escape(t.howTo(shown.name))}</p>${link(t.openIt)}` : escape(t.missing) }]);
     }
+  }
+
+  // Kept apart from the other sections, so that typing is not interrupted.
+  _updateTest(t, state) {
+    const check = state?.attributes.phone_check;
+    this._test.style.display = check ? "" : "none";
+    this._checked = check ? state : null;
+    if (!check) return;
+    this._testTitle.textContent = t.test;
+    this._testPause.textContent = t.pause;
+    this._testButton.textContent = check.running ? t.stop : t.start;
+    this._testButton.style.display = check.available ? "" : "none";
+    this._testNote.textContent = check.available ? t.testNote(check.max_calls) : t.noNotify;
+    const clock = (time) => new Date(time).toLocaleTimeString("en-GB");
+    const log = check.calls
+      .map((call, i) => {
+        const after = (update) => `+${Math.round((Date.parse(update.at) - Date.parse(call.sent)) / 1000)} s`;
+        const last = i === check.calls.length - 1;
+        const rows = call.updates
+          .map((u) => row(`${after(u)} ${u.name}`, u.value, u.changed ? "" : t.unchanged))
+          .join("");
+        return `<div class="call">${escape(`${t.call} ${i + 1}, ${clock(call.sent)}`)}</div>`
+          + (call.error ? `<div class="dry">${escape(call.error)}</div>` : "")
+          + (rows || `<small>${escape(last && check.running ? t.waiting : t.noAnswer)}</small>`);
+      })
+      .reverse()
+      .join("");
+    if (log !== this._log) this._testLog.innerHTML = this._log = log;
   }
 
   _sections(hass, t, state) {
