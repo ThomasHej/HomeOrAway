@@ -43,126 +43,18 @@ Measured in one home with Shelly receivers: leaving was noticed 14–16 s after
 the door opened, and a return 4–8 s before the door was opened from outside.
 Your building and receivers will give other numbers.
 
-## How it works
+## Contents
 
-There are three states: **Home**, **Nearby** (your phone is gone, but you are
-still in the area) and **Away**.
-
-```mermaid
-stateDiagram-v2
-    direction LR
-    [*] --> Home
-    Home --> Nearby : phone silent (10, 30 or 120 s)
-    Home --> Away : silent 30 s, outside zone, no home Wi-Fi
-    Nearby --> Away : outside zone, or silent 10 min with location unknown
-    Away --> Nearby : back in zone, or Wi-Fi connects
-    Nearby --> Home : Bluetooth heard
-    Away --> Home : Bluetooth heard
-```
-
-Words used below (times are the defaults and can be changed):
-
-| Word | Meaning |
-|---|---|
-| Heard | A Bluetooth receiver picked up the phone within the last 10 s |
-| Silent 30 s | Not heard by any receiver for 30 s |
-| Door opened + silent 10 s | The silence **started** within 60 s of the door opening and has lasted 10 s. Meanwhile the card shows *Leaving?* and the sensor still says *Home* |
-| Wi-Fi dropped | The phone **was** on your home Wi-Fi and then left it, around the time it went silent |
-| Outside zone | The phone's reported location is outside the zone |
-| Strong enough | At or above *Signal strength needed to count as home* |
-
-Pick the table that matches what you have set up.
-
-### 1. Bluetooth only
-
-| From | What happens | To |
-|---|---|---|
-| Home | Door opened + silent 10 s | **Nearby** |
-| Home | Door opened, no 10 s silence starting within 60 s | Home |
-| Home | Silent 120 s, door or not | **Nearby** |
-| Home | Silent for less than 120 s without a door opening | Home |
-| Nearby | Heard, strong enough | **Home** |
-| Nearby | Heard, too weak | Nearby |
-| Nearby | Silent 10 min | **Away** |
-| Away | Heard, strong enough | **Home** |
-
-### 2. Bluetooth and Wi-Fi
-
-| From | What happens | To |
-|---|---|---|
-| Home | Door opened + silent 10 s (even if still on Wi-Fi) | **Nearby** |
-| Home | Wi-Fi dropped + silent 30 s | **Nearby** |
-| Home | Silent 120 s (even if still on Wi-Fi) | **Nearby** |
-| Home | Wi-Fi dropped, but Bluetooth still heard | Home |
-| Nearby | Heard, strong enough | **Home** |
-| Nearby | Wi-Fi connects, Bluetooth not heard | Nearby |
-| Nearby | Silent 10 min, and not on home Wi-Fi | **Away** |
-| Away | Heard, strong enough | **Home** |
-| Away | Wi-Fi connects | **Nearby** |
-
-### 3. Bluetooth, Wi-Fi and zone
-
-| From | What happens | To |
-|---|---|---|
-| Home | Silent 30 s + not on Wi-Fi + outside zone | **Away** |
-| Home | Door opened + silent 10 s | **Nearby** |
-| Home | Wi-Fi dropped + silent 30 s, inside zone | **Nearby** |
-| Home | Silent 120 s, inside zone or still on Wi-Fi | **Nearby** |
-| Home | Outside zone, but Bluetooth still heard (GPS error) | Home |
-| Nearby | Outside zone + not on Wi-Fi + silent 30 s | **Away** |
-| Nearby | Heard, strong enough | **Home** |
-| Away | Back inside the zone, or Wi-Fi connects | **Nearby** |
-| Away | Heard, strong enough | **Home** |
-
-### 4. Bluetooth and zone
-
-| From | What happens | To |
-|---|---|---|
-| Home | Silent 30 s + outside zone | **Away** |
-| Home | Door opened + silent 10 s | **Nearby** |
-| Home | Silent 120 s, inside zone | **Nearby** |
-| Home | Outside zone, but Bluetooth still heard (GPS error) | Home |
-| Nearby | Outside zone + silent 30 s | **Away** |
-| Nearby | Heard, strong enough | **Home** |
-| Away | Back inside the zone | **Nearby** |
-| Away | Heard, strong enough | **Home** |
-
-Without a zone, or while the phone reports no position, *Away* comes from 10
-minutes of silence (tables 1 and 2). With a known position inside the zone you
-stay *Nearby* however long the silence is.
-
-### When coming Home unlocks
-
-Becoming *Home* and unlocking are not the same. The door unlocks only if **both**
-are true:
-
-1. At least 30 s passed since the phone was last heard before it left.
-2. It was a real departure: the door was opened in the 5 minutes before the
-   phone went silent (or up to 30 s after), **or** you went outside the zone.
-
-| Example | Result |
-|---|---|
-| Open door, walk out, return after 10 minutes | Unlocks |
-| Open door for a delivery, phone silent for 15 s | Home again, no unlock |
-| Phone sleeps at night for 5 minutes | Nearby, then Home, no unlock |
-| Leave without the door sensor reporting, stay in the zone | Home again, no unlock |
-| Same, but you go outside the zone | Unlocks |
-
-Each user gets one sensor, named after the person:
-`sensor.thomas_presence` ("Thomas presence"), with the value Home, Nearby or
-Away. Use it in automations and on dashboards. Its attributes hold the
-diagnostics shown by the card.
-
-To show each person's presence on a dashboard, add an *Entities* card:
-
-```yaml
-type: entities
-entities:
-  - entity: sensor.thomas_presence
-    name: Thomas
-  - entity: sensor.peter_presence
-    name: Peter
-```
+- [Requirements](#requirements)
+- [Install](#install)
+- [Set up the phone](#set-up-the-phone)
+- [Settings](#settings)
+- [Presence sensor](#presence-sensor)
+- [Unlocking](#unlocking)
+- [Diagnostics card](#diagnostics-card)
+- [How it works](#how-it-works)
+- [Testing and troubleshooting](#testing-and-troubleshooting)
+- [Limits](#limits)
 
 ## Requirements
 
@@ -177,15 +69,6 @@ entities:
 Before saving, setup lists the chosen devices, the number of Bluetooth
 receivers and whether the phone is heard, so you can see what is active.
 
-## Phone
-
-1. *Settings → Companion app → Manage sensors → BLE Transmitter*: turn it on,
-   and set advertise mode to *low latency* to be heard fastest (*low power* uses
-   less battery and has also worked well). Setup then lists the phone by name, so
-   there is no UUID to copy.
-2. Set the Home Assistant app's battery use to *Unrestricted*.
-3. Allow location access all the time.
-
 ## Install
 
 With HACS:
@@ -199,92 +82,16 @@ With HACS:
 Without HACS, copy `custom_components/home_or_away` into your HA
 `config/custom_components` folder, restart, and do step 3.
 
-Phone location and zone are optional and not needed to unlock. Without them
-*Away* only comes from 10 minutes of silence.
+## Set up the phone
 
-The geofence is an ordinary zone: create one under *Settings → Areas, labels &
-zones → Zones* and set its radius there. About 100 m is the smallest radius to
-expect to work reliably.
+1. *Settings → Companion app → Manage sensors → BLE Transmitter*: turn it on,
+   and set advertise mode to *low latency* to be heard fastest (*low power* uses
+   less battery and has also worked well). Setup then lists the phone by name, so
+   there is no UUID to copy.
+2. Set the Home Assistant app's battery use to *Unrestricted*.
+3. Allow location access all the time.
 
-Wi-Fi is optional. Use either a router-based `device_tracker` for the phone, or
-the Companion app's Wi-Fi connection sensor together with your Wi-Fi name. Do
-not use the Companion app's own device tracker here: it says `home` based on GPS.
-
-## Unlocking
-
-Either turn on *Unlock when coming home* and choose a lock, or leave it off and
-use your own automation:
-
-```yaml
-alias: Unlock when coming home
-triggers:
-  - trigger: state
-    entity_id: sensor.thomas_presence
-    from: [nearby, away]
-    to: home
-conditions:
-  - condition: state
-    entity_id: sensor.thomas_presence
-    attribute: arrived_by
-    state: bluetooth
-actions:
-  - action: lock.unlock
-    target:
-      entity_id: lock.front_door
-```
-
-Keep both extra lines:
-
-- `from` stops it running when Home Assistant restarts.
-- `arrived_by` stops it unlocking when there was no real departure, such as a
-  short dropout while you were at home (see *When coming Home unlocks*).
-
-**Dry run does not stop your own automation**: the sensor changes as normal.
-The event `home_or_away_unlock` is an alternative trigger; it is only sent for
-Bluetooth returns and not during dry run.
-
-## Keeping presence steady
-
-- **Home after coming back** is kept for 60 seconds, whatever happens. Leaving
-  again right away shows when those seconds have passed.
-- **The zone** must give the same new answer for 60 seconds before it counts,
-  so a GPS position jumping across the border changes nothing.
-- **Leaving through the door** is not delayed.
-
-Both times can be changed in the settings: *Stay Home at least* and *Ignore
-zone jumps shorter than*. 0 turns the stickiness off.
-
-## Diagnostics card
-
-On a dashboard: *Edit → Add card*, search for **Home Or Away Diagnostics**.
-Reload the browser (or restart the app) if it is not listed after an update.
-In YAML it is `type: custom:home-or-away-diagnostics`.
-
-Choose the user at the top of the card; it starts with yourself. The card is in
-English and has these sections:
-
-- **Current status**: Home, Nearby or Away, and since when.
-- **Door**: each door, when it was last opened, and the lock.
-- **Bluetooth**: whether the phone's transmitter is on, whether it is heard, by
-  which receiver, the signal strength, and for how long it has been heard or
-  silent.
-- **Wi-Fi** and **Zone**, each with how long it has been so.
-- **Detection of leaving** (when Home): the countdown after the door opens and
-  how long the phone has been silent.
-- **Detection of going away** (when Nearby): what would change it to Away.
-- **Detection of returning** (when Nearby or Away): zone, Wi-Fi and Bluetooth,
-  and whether the door will unlock.
-
-The card and Home Assistant's activity log say **why** presence last changed.
-
-*Details* opens Home Assistant's own dialog for that entity, with its history.
-
-## Verbose logging
-
-Turn on *Verbose logging* in the integration's settings, then see *Settings →
-System → Logs* and load the full log. Search for `home_or_away`.
-
-## Settings explained
+## Settings
 
 **Each Home Assistant user has one set of settings.** An administrator adds
 them: *Settings → Devices & services → Home Or Away → Add person*. Choose the
@@ -310,6 +117,17 @@ unlocks the door when heard again.
 | Phone location and zone | Both optional. Decide *Away* by where you are instead of by time. The tracker must report a position. |
 | Wi-Fi entity and name | Optional. A dropped Wi-Fi shortens the wait. It never unlocks. |
 | Notify service | Where messages go. |
+
+Phone location and zone are optional and not needed to unlock. Without them
+*Away* only comes from 10 minutes of silence.
+
+The geofence is an ordinary zone: create one under *Settings → Areas, labels &
+zones → Zones* and set its radius there. About 100 m is the smallest radius to
+expect to work reliably.
+
+Wi-Fi is optional. Use either a router-based `device_tracker` for the phone, or
+the Companion app's Wi-Fi connection sensor together with your Wi-Fi name. Do
+not use the Companion app's own device tracker here: it says `home` based on GPS.
 
 ### Times
 
@@ -339,7 +157,213 @@ are at home, raise the silence settings. *Verbose logging* shows the gaps.
 | Turn BLE Transmitter off | Saves some battery outside the zone. If the "turn on" message is missed when you come back, unlocking will not work. |
 | Verbose logging | Writes events and signal strength to the Home Assistant log. |
 
-## Testing
+## Presence sensor
+
+Each user gets one sensor, named after the person:
+`sensor.thomas_presence` ("Thomas presence"), with the value Home, Nearby or
+Away. Use it in automations and on dashboards. Its attributes hold the
+diagnostics shown by the card.
+
+To show each person's presence on a dashboard, add an *Entities* card:
+
+```yaml
+type: entities
+entities:
+  - entity: sensor.thomas_presence
+    name: Thomas
+  - entity: sensor.peter_presence
+    name: Peter
+```
+
+## Unlocking
+
+Either turn on *Unlock when coming home* and choose a lock, or leave it off and
+use your own automation:
+
+```yaml
+alias: Unlock when coming home
+triggers:
+  - trigger: state
+    entity_id: sensor.thomas_presence
+    from: [nearby, away]
+    to: home
+conditions:
+  - condition: state
+    entity_id: sensor.thomas_presence
+    attribute: arrived_by
+    state: bluetooth
+actions:
+  - action: lock.unlock
+    target:
+      entity_id: lock.front_door
+```
+
+Keep both extra lines:
+
+- `from` stops it running when Home Assistant restarts.
+- `arrived_by` stops it unlocking when there was no real departure, such as a
+  short dropout while you were at home (see [When coming Home unlocks](#when-coming-home-unlocks)).
+
+**Dry run does not stop your own automation**: the sensor changes as normal.
+The event `home_or_away_unlock` is an alternative trigger; it is only sent for
+Bluetooth returns and not during dry run.
+
+### When coming Home unlocks
+
+Becoming *Home* and unlocking are not the same. The door unlocks only if **both**
+are true:
+
+1. At least 30 s passed since the phone was last heard before it left.
+2. It was a real departure: the door was opened in the 5 minutes before the
+   phone went silent (or up to 30 s after), **or** you went outside the zone.
+
+| Example | Result |
+|---|---|
+| Open door, walk out, return after 10 minutes | Unlocks |
+| Open door for a delivery, phone silent for 15 s | Home again, no unlock |
+| Phone sleeps at night for 5 minutes | Nearby, then Home, no unlock |
+| Leave without the door sensor reporting, stay in the zone | Home again, no unlock |
+| Same, but you go outside the zone | Unlocks |
+
+## Diagnostics card
+
+On a dashboard: *Edit → Add card*, search for **Home Or Away Diagnostics**.
+Reload the browser (or restart the app) if it is not listed after an update.
+In YAML it is `type: custom:home-or-away-diagnostics`.
+
+Choose the user at the top of the card; it starts with yourself. The card is in
+English and has these sections:
+
+- **Current status**: Home, Nearby or Away, and since when.
+- **Door**: each door, when it was last opened, and the lock.
+- **Bluetooth**: whether the phone's transmitter is on, whether it is heard, by
+  which receiver, the signal strength, and for how long it has been heard or
+  silent.
+- **Wi-Fi** and **Zone**, each with how long it has been so.
+- **Detection of leaving** (when Home): the countdown after the door opens and
+  how long the phone has been silent.
+- **Detection of going away** (when Nearby): what would change it to Away.
+- **Detection of returning** (when Nearby or Away): zone, Wi-Fi and Bluetooth,
+  and whether the door will unlock.
+
+The card and Home Assistant's activity log say **why** presence last changed.
+
+*Details* opens Home Assistant's own dialog for that entity, with its history.
+
+## How it works
+
+There are three states: **Home**, **Nearby** (your phone is gone, but you are
+still in the area) and **Away**.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> Home
+    Home --> Nearby : phone silent (10, 30 or 120 s)
+    Home --> Away : silent 30 s, outside zone, no home Wi-Fi
+    Nearby --> Away : outside zone, or silent 10 min with location unknown
+    Away --> Nearby : back in zone, or Wi-Fi connects
+    Nearby --> Home : Bluetooth heard
+    Away --> Home : Bluetooth heard
+```
+
+Words used below (times are the defaults and can be changed):
+
+| Word | Meaning |
+|---|---|
+| Heard | A Bluetooth receiver picked up the phone within the last 10 s |
+| Silent 30 s | Not heard by any receiver for 30 s |
+| Door opened + silent 10 s | The silence **started** within 60 s of the door opening and has lasted 10 s. Meanwhile the card shows *Leaving?* and the sensor still says *Home* |
+| Wi-Fi dropped | The phone **was** on your home Wi-Fi and then left it, around the time it went silent |
+| Outside zone | The phone's reported location is outside the zone |
+| Strong enough | At or above *Signal strength needed to count as home* |
+
+### Rules by setup
+
+Open the table that matches what you have set up.
+
+<details>
+<summary><b>Bluetooth only</b></summary>
+
+| From | What happens | To |
+|---|---|---|
+| Home | Door opened + silent 10 s | **Nearby** |
+| Home | Door opened, no 10 s silence starting within 60 s | Home |
+| Home | Silent 120 s, door or not | **Nearby** |
+| Home | Silent for less than 120 s without a door opening | Home |
+| Nearby | Heard, strong enough | **Home** |
+| Nearby | Heard, too weak | Nearby |
+| Nearby | Silent 10 min | **Away** |
+| Away | Heard, strong enough | **Home** |
+
+</details>
+
+<details>
+<summary><b>Bluetooth and Wi-Fi</b></summary>
+
+| From | What happens | To |
+|---|---|---|
+| Home | Door opened + silent 10 s (even if still on Wi-Fi) | **Nearby** |
+| Home | Wi-Fi dropped + silent 30 s | **Nearby** |
+| Home | Silent 120 s (even if still on Wi-Fi) | **Nearby** |
+| Home | Wi-Fi dropped, but Bluetooth still heard | Home |
+| Nearby | Heard, strong enough | **Home** |
+| Nearby | Wi-Fi connects, Bluetooth not heard | Nearby |
+| Nearby | Silent 10 min, and not on home Wi-Fi | **Away** |
+| Away | Heard, strong enough | **Home** |
+| Away | Wi-Fi connects | **Nearby** |
+
+</details>
+
+<details>
+<summary><b>Bluetooth, Wi-Fi and zone</b></summary>
+
+| From | What happens | To |
+|---|---|---|
+| Home | Silent 30 s + not on Wi-Fi + outside zone | **Away** |
+| Home | Door opened + silent 10 s | **Nearby** |
+| Home | Wi-Fi dropped + silent 30 s, inside zone | **Nearby** |
+| Home | Silent 120 s, inside zone or still on Wi-Fi | **Nearby** |
+| Home | Outside zone, but Bluetooth still heard (GPS error) | Home |
+| Nearby | Outside zone + not on Wi-Fi + silent 30 s | **Away** |
+| Nearby | Heard, strong enough | **Home** |
+| Away | Back inside the zone, or Wi-Fi connects | **Nearby** |
+| Away | Heard, strong enough | **Home** |
+
+</details>
+
+<details>
+<summary><b>Bluetooth and zone</b></summary>
+
+| From | What happens | To |
+|---|---|---|
+| Home | Silent 30 s + outside zone | **Away** |
+| Home | Door opened + silent 10 s | **Nearby** |
+| Home | Silent 120 s, inside zone | **Nearby** |
+| Home | Outside zone, but Bluetooth still heard (GPS error) | Home |
+| Nearby | Outside zone + silent 30 s | **Away** |
+| Nearby | Heard, strong enough | **Home** |
+| Away | Back inside the zone | **Nearby** |
+| Away | Heard, strong enough | **Home** |
+
+</details>
+
+Without a zone, or while the phone reports no position, *Away* comes from 10
+minutes of silence (tables 1 and 2). With a known position inside the zone you
+stay *Nearby* however long the silence is.
+
+### Keeping presence steady
+
+- **Home after coming back** is kept for 60 seconds, whatever happens. Leaving
+  again right away shows when those seconds have passed.
+- **The zone** must give the same new answer for 60 seconds before it counts,
+  so a GPS position jumping across the border changes nothing.
+- **Leaving through the door** is not delayed.
+
+Both times can be changed in the settings: *Stay Home at least* and *Ignore
+zone jumps shorter than*. 0 turns the stickiness off.
+
+## Testing and troubleshooting
 
 With dry run on, you get a notification where the door would have unlocked.
 
@@ -352,6 +376,11 @@ With dry run on, you get a notification where the door would have unlocked.
 If it unlocks too early, raise the signal strength needed to count as home, for
 example to -80 dBm. `ble_signal` on the sensor shows what is being heard.
 
+### Verbose logging
+
+Turn on *Verbose logging* in the integration's settings, then see *Settings →
+System → Logs* and load the full log. Search for `home_or_away`.
+
 ## Limits
 
 - A dropout of 30 s or more right after you use the door unlocks it when the
@@ -360,7 +389,7 @@ example to -80 dBm. `ble_signal` on the sensor shows what is being heard.
 - With *Turn BLE Transmitter off* enabled, if the "turn on" message is missed
   when you come back into the zone, unlocking will not work. It is off by default.
 
-## Tests
+## Development
 
 `python -m unittest discover tests`
 
