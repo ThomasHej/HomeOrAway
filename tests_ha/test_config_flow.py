@@ -328,9 +328,39 @@ async def test_times_come_from_history(hass, anna):
     assert await last_opened(hass, ["binary_sensor.back"]) is None
     # No earlier different state: we do not know since when.
     assert await unchanged_since(
-        hass, "binary_sensor.back", lambda value: value == "off"
+        hass, "binary_sensor.back", lambda state: state.state == "off"
     ) == (True, None)
     assert controller.last_door == attributes["last_door_opened"]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_zone_time_comes_from_the_tracker_history(hass, anna):
+    assert await async_setup_component(hass, "zone", {})
+    home = {"latitude": hass.config.latitude, "longitude": hass.config.longitude}
+    away = {**home, "latitude": hass.config.latitude + 1}
+    # The state stays the same: only the position says where the phone is.
+    for position in (away, home, {**home, "gps_accuracy": 5}):
+        hass.states.async_set("device_tracker.phone", "unknown_place", position)
+        await hass.async_block_till_done()
+    came_in = hass.states.get("device_tracker.phone").last_updated
+    await async_wait_recording_done(hass)
+
+    entry = await add_integration(hass)
+    await add_person(
+        hass,
+        entry,
+        anna,
+        {**INPUT, "phone_tracker": "device_tracker.phone", "zone": "zone.home"},
+    )
+    controller = next(iter(entry.runtime_data.values()))
+    controller._evaluate()
+    await hass.async_block_till_done()
+
+    attributes = hass.states.get("sensor.anna_presence").attributes
+    assert attributes["inside_zone"] is True
+    # Since the first position inside, not the latest update.
+    assert attributes["zone_since"]
+    assert attributes["zone_since"] < came_in.isoformat()
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 

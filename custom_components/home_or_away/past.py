@@ -22,8 +22,9 @@ async def _history(hass: HomeAssistant, entity_id: str) -> list[State]:
     start = dt_util.utcnow() - timedelta(days=recorder.keep_days)
 
     def _read() -> list[State]:
-        found = history.state_changes_during_period(
-            hass, start, None, entity_id, no_attributes=True
+        # Attribute changes too: a tracker moves without changing state.
+        found = history.get_significant_states(
+            hass, start, None, [entity_id], significant_changes_only=False
         )
         return found.get(entity_id.lower(), [])
 
@@ -36,7 +37,7 @@ async def last_opened(hass: HomeAssistant, doors: list[str]) -> datetime | None:
     for door in doors:
         states = await _history(hass, door)
         times += [
-            new.last_changed
+            new.last_updated
             for old, new in zip(states, states[1:])
             if (old.state, new.state) == ("off", "on")
         ]
@@ -44,17 +45,17 @@ async def last_opened(hass: HomeAssistant, doors: list[str]) -> datetime | None:
 
 
 async def unchanged_since(
-    hass: HomeAssistant, entity_id: str, meaning: Callable[[str], bool | None]
+    hass: HomeAssistant, entity_id: str, meaning: Callable[[State], bool | None]
 ) -> tuple[bool | None, datetime | None]:
-    """The latest meaning of the entity's state, and when it began.
+    """What the entity's latest state means, and since when it has meant that.
 
     States that mean None are skipped. The time is None when the history
     does not reach back to a different meaning.
     """
     values = [
-        (value, state.last_changed)
+        (value, state.last_updated)
         for state in await _history(hass, entity_id)
-        if (value := meaning(state.state)) is not None
+        if (value := meaning(state)) is not None
     ]
     if not values:
         return None, None

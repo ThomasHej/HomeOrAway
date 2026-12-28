@@ -10,7 +10,7 @@ from uuid import UUID
 from homeassistant.components import bluetooth
 from homeassistant.components.zone import in_zone
 from homeassistant.config_entries import ConfigSubentry
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, State, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_track_state_change_event,
@@ -125,17 +125,20 @@ class Controller:
         )
         self.last_unlock = saved.get("last_unlock")
         self.since = saved.get("since") or dt_util.utcnow().isoformat()
-        self._zone_inside = saved.get("zone_inside")
-        self._zone_since = saved.get("zone_since")
         # HA forgets when entities last changed at a restart; its history
         # does not. Reading it also follows a change of door or tracker.
         if opened := await last_opened(self.hass, self._doors):
             self.last_door = opened.isoformat()
         if wifi := self.conf.get(CONF_WIFI):
             self._wifi_known, since = await unchanged_since(
-                self.hass, wifi, self._wifi_means
+                self.hass, wifi, lambda state: self._wifi_means(state.state)
             )
             self._wifi_since = since.isoformat() if since else None
+        if (tracker := self.conf.get(CONF_TRACKER)) and self.conf.get(CONF_ZONE):
+            self._zone_inside, since = await unchanged_since(
+                self.hass, tracker, self._inside_means
+            )
+            self._zone_since = since.isoformat() if since else None
 
         self._unsubs.append(
             async_track_state_change_event(
@@ -213,11 +216,15 @@ class Controller:
     def _read_inside(self) -> bool | None:
         if not (tracker_id := self.conf.get(CONF_TRACKER)):
             return None
+        if (tracker := self.hass.states.get(tracker_id)) is None:
+            return None
+        return self._inside_means(tracker)
+
+    def _inside_means(self, tracker: State) -> bool | None:
+        """Whether this state of the tracker is inside the chosen zone."""
         if not (zone_id := self.conf.get(CONF_ZONE)):
             return None
-        tracker = self.hass.states.get(tracker_id)
-        zone = self.hass.states.get(zone_id)
-        if tracker is None or zone is None:
+        if (zone := self.hass.states.get(zone_id)) is None:
             return None
         latitude = tracker.attributes.get("latitude")
         longitude = tracker.attributes.get("longitude")
@@ -289,8 +296,10 @@ class Controller:
             self.since = dt_util.utcnow().isoformat()
         # A lost position does not start the time over.
         if self.inside is not None and self.inside != self._zone_inside:
+            # As for Wi-Fi, the first answer is not a change.
+            if self._zone_inside is not None:
+                self._zone_since = dt_util.utcnow().isoformat()
             self._zone_inside = self.inside
-            self._zone_since = dt_util.utcnow().isoformat()
         if self.wifi is not None and self.wifi != self._wifi_known:
             # The first answer is not a change: we do not know when it began.
             if self._wifi_known is not None:
@@ -307,7 +316,7 @@ class Controller:
             elif before == AWAY:
                 self._set_transmitter(True)
 
-        published = (after, self.machine.armed, self.last_unlock, self._zone_since)
+        published = (after, self.machine.armed, self.last_unlock)
         if published != self._published:
             self._published = published
             self._store.async_delay_save(
@@ -316,8 +325,6 @@ class Controller:
                     "armed": self.machine.armed,
                     "last_unlock": self.last_unlock,
                     "since": self.since,
-                    "zone_inside": self._zone_inside,
-                    "zone_since": self._zone_since,
                 },
                 1,
             )

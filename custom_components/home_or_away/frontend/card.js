@@ -219,8 +219,9 @@ class HomeOrAwayDiagnostics extends HTMLElement {
       {
         title: t.zone, action: button(a.zone_problem === "not_configured" ? null : a.tracker_entity, t.details),
         body: row(t.inZone, zone)
-          + (!a.zone_problem && a.zone_since
-            ? row(a.inside_zone ? t.insideFor : t.outsideFor, duration(t, secondsSince(a.zone_since))) : ""),
+          + (!a.zone_problem
+            ? row(a.inside_zone ? t.insideFor : t.outsideFor,
+              a.zone_since ? duration(t, secondsSince(a.zone_since)) : t.unknown) : ""),
       },
     ];
 
