@@ -13,6 +13,11 @@ const T = {
   leave: "Detection of leaving home", doorOpened: "Door has been opened", countdown: "Countdown after door open",
   silentDoor: "Signal lost during countdown", silent: "Signal lost",
   triggers: (n, to) => `${n} s triggers ${to}`,
+  further: "Detection of going away",
+  onDrop: (n) => `disconnect + ${n} s lost triggers Nearby`,
+  onOutside: (n) => `No + no Wi-Fi + ${n} s lost triggers Away`,
+  noZone: "Signal lost, position unknown",
+  noZoneAfter: (t) => `${t} and no Wi-Fi triggers Away`,
   back: "Detection of returning home", wifiConnected: "Wi-Fi connected", btReceived: "Bluetooth received",
   armed: "Will unlock on return", lastReturn: "Last return", dry: "Dry run: the door is not unlocked",
   yes: "Yes", no: "No", never: "never", unknown: "unknown", connected: "Connected", disconnected: "Not connected",
@@ -225,6 +230,13 @@ class HomeOrAwayDiagnostics extends HTMLElement {
       },
     ];
 
+    // What can still move you towards Away.
+    const outside = () => (a.zone_problem === "not_configured" ? ""
+      : row(t.inZone, zone, t.onOutside(a.wifi_silence_seconds)));
+    // The long timeout only counts when the zone cannot answer.
+    const noZone = () => (a.zone_problem
+      ? row(t.noZone, duration(t, silent), t.noZoneAfter(duration(t, a.away_after_seconds))) : "");
+
     if (presence === "home") {
       const left = a.leaving_until ? Math.ceil((Date.parse(a.leaving_until) - Date.now()) / 1000) : 0;
       sections.push({
@@ -234,9 +246,20 @@ class HomeOrAwayDiagnostics extends HTMLElement {
             ? row(t.countdown, `${left} s`)
               + row(t.silentDoor, `${silent} s`, t.triggers(a.door_silence_seconds, t.nearby))
             : "")
-          + row(t.silent, duration(t, silent), t.triggers(a.silence_seconds, t.nearby)),
+          + row(t.silent, duration(t, silent), t.triggers(a.silence_seconds, t.nearby))
+          + (a.wifi_connected == null ? ""
+            : row(t.wifiConnected, yesNo(a.wifi_connected), t.onDrop(a.wifi_silence_seconds)))
+          + outside() + noZone(),
       });
     } else {
+      if (presence === "nearby") {
+        sections.push({
+          title: t.further,
+          body: row(t.silent, duration(t, silent))
+            + (a.wifi_connected == null ? "" : row(t.wifiConnected, yesNo(a.wifi_connected)))
+            + outside() + noZone(),
+        });
+      }
       sections.push({
         title: t.back,
         body: row(t.inZone, zone, `${t.yes} → ${t.nearby}`)

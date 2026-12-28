@@ -399,6 +399,8 @@ class Controller:
             ),
             "door_silence_seconds": self.conf[CONF_DOOR_SILENCE],
             "silence_seconds": self.conf[CONF_SILENCE],
+            "wifi_silence_seconds": self.conf[CONF_WIFI_SILENCE],
+            "away_after_seconds": self.conf[CONF_AWAY_AFTER],
             "leaving_until": (
                 self._leaving_until if self.machine.state == LEAVING else None
             ),

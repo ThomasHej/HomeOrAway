@@ -220,6 +220,7 @@ English and has these sections:
 - **Wi-Fi** and **Zone**, each with how long it has been so.
 - **Detection of leaving** (when Home): the countdown after the door opens and
   how long the phone has been silent.
+- **Detection of going away** (when Nearby): what would change it to Away.
 - **Detection of returning** (when Nearby or Away): zone, Wi-Fi and Bluetooth,
   and whether the door will unlock.
 
