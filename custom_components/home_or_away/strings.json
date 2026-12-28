@@ -94,7 +94,7 @@
             "dry_run": "Keep on while testing. Nothing is unlocked and no unlock event is sent; you only get a message and a log entry.",
             "control_transmitter": "Saves a little phone battery by switching the transmitter off outside the zone. Needs phone location, zone and notify service. If the message to turn it on again when you come back into the zone is missed, unlocking will not work until the transmitter is turned on.",
             "verbose": "Writes door openings, state changes, signal strength and unlock decisions to the Home Assistant log. Turn off when you are done testing.",
-            "unlock_when_home": "Unlock the lock above when your phone is heard again (never because of Wi-Fi). Leave off to use your own automation on sensor.home_or_away_presence. Needs a lock.",
+            "unlock_when_home": "Unlock the lock above when your phone is heard again (never because of Wi-Fi). Leave off to use your own automation on the presence sensor of that person, for example sensor.thomas_presence for Thomas. Needs a lock.",
             "door_watch": "After the door opens you are watched this long for a quick leave.",
             "door_silence": "Quick leave: silent this long during the watch means you left.",
             "silence": "Slow leave: silent this long means you left, door or not.",
