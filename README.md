@@ -248,6 +248,11 @@ English and has these sections:
 
 The card and Home Assistant's activity log say **why** presence last changed.
 
+The activity log also times what happens when you come home: when the unlock was
+sent and how long the lock took to report it, when the door opened, when the
+phone was asked to turn its transmitter on or off and when it answered, and when
+the phone's position moved into or out of the zone.
+
 *Details* opens Home Assistant's own dialog for that entity, with its history.
 
 ## How it works

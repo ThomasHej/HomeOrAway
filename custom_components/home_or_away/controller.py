@@ -13,6 +13,7 @@ from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import Event, HomeAssistant, State, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
+    async_call_later,
     async_track_state_change_event,
     async_track_time_interval,
 )
@@ -47,6 +48,7 @@ from .const import (
     CONF_ZONE,
     DEFAULTS,
     DOMAIN,
+    EVENT_NOTE,
     EVENT_UNLOCK,
 )
 from .machine import AWAY, HOME, LEAVING, PRESENCE, Machine, Timing
@@ -58,6 +60,8 @@ _LOGGER = logging.getLogger(__name__)
 _VERBOSE: set[str] = set()
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
+# How long we wait for the lock to report that it opened.
+LOCK_WAIT = 90
 
 
 class _Named(logging.LoggerAdapter):
@@ -111,6 +115,13 @@ class Controller:
         self._silent_since: tuple[float, str] | None = None
         self.last_door_result: str | None = None
         self.phone_check: PhoneCheck
+        # Set by the sensor, so that log entries can belong to it.
+        self.entity_id: str | None = None
+        # When things were asked for, to say how long the answer took.
+        self._unlock_sent: float | None = None
+        self._unlock_timeout = None
+        self._transmitter_asked: tuple[str, float] | None = None
+        self._came_home: float | None = None
 
     async def async_start(self) -> None:
         # HA only records warnings by default, so verbose mode lowers our level.
@@ -182,6 +193,16 @@ class Controller:
                     self.hass, watched, self._input_changed
                 )
             )
+        if lock := self.conf.get(CONF_LOCK):
+            self._unsubs.append(
+                async_track_state_change_event(self.hass, [lock], self._lock_changed)
+            )
+        if phone:
+            self._unsubs.append(
+                async_track_state_change_event(
+                    self.hass, [phone.entity_id], self._transmitter_changed
+                )
+            )
         self._unsubs.append(
             bluetooth.async_register_callback(
                 self.hass,
@@ -208,6 +229,7 @@ class Controller:
     @callback
     def async_stop(self) -> None:
         self.phone_check.stop()
+        self._stop_waiting_for_lock()
         _VERBOSE.discard(self.entry_id)
         if not _VERBOSE:
             _LOGGER.setLevel(logging.NOTSET)
@@ -269,6 +291,12 @@ class Controller:
         if old is None or new is None or (old.state, new.state) != ("off", "on"):
             return
         now = time.monotonic()
+        if self._came_home is not None and now - self._came_home <= LOCK_WAIT:
+            self._note(
+                f"{self._describe(event.data['entity_id'])[0]} opened "
+                f"{now - self._came_home:.0f} s after coming Home"
+            )
+            self._came_home = None
         self._read_ble(now)
         if self._heard_at is not None:
             self.machine.last_heard = max(self.machine.last_heard, self._heard_at)
@@ -324,11 +352,14 @@ class Controller:
         if PRESENCE[before] != PRESENCE[after]:
             self.since = dt_util.utcnow().isoformat()
             self.reason = self.unreported = self._explain()
+            self._came_home = now if PRESENCE[after] == "home" else None
         # A lost position does not start the time over.
         if self.inside is not None and self.inside != self._zone_inside:
             # As for Wi-Fi, the first answer is not a change.
             if self._zone_inside is not None:
                 self._zone_since = dt_util.utcnow().isoformat()
+                where = "inside" if self.inside else "outside"
+                self._note(f"The phone reports a position {where} the zone")
             self._zone_inside = self.inside
         if self.wifi is not None and self.wifi != self._wifi_known:
             # The first answer is not a change: we do not know when it began.
@@ -514,6 +545,7 @@ class Controller:
         if self.conf[CONF_DRY_RUN]:
             self._log.debug("Dry run, not unlocking (signal %s dBm)", rssi)
             what = "would unlock now" if self.conf[CONF_UNLOCK] else "phone is back"
+            self._note(f"Dry run: {what}")
             await self._async_notify(f"Dry run: {what} (signal {rssi} dBm)")
             return
         self._log.debug("Phone is back (signal %s dBm)", rssi)
@@ -531,19 +563,78 @@ class Controller:
             await self._async_notify("Phone is back")
             return
         self._log.debug("Unlocking %s", lock)
+        name, state = self._describe(lock)
+        self._stop_waiting_for_lock()
+        if state == "unlocked":
+            self._note(f"Sent unlock to {name}, which already reported unlocked")
+        else:
+            self._note(f"Sent unlock to {name}")
+            self._unlock_sent = time.monotonic()
+            self._unlock_timeout = async_call_later(
+                self.hass, LOCK_WAIT, self._lock_silent
+            )
         try:
             await self.hass.services.async_call(
                 "lock", "unlock", {"entity_id": lock}, blocking=True
             )
         except Exception:  # the user must hear about any failure
             self._log.exception("Unlocking failed")
+            self._stop_waiting_for_lock()
+            self._note(f"The unlock of {name} failed")
             await self._async_notify("Could not unlock the door")
         else:
             await self._async_notify("Door unlocked")
 
+    def _note(self, message: str) -> None:
+        """A line for Home Assistant's activity log."""
+        self._log.debug(message)
+        self.hass.bus.async_fire(
+            EVENT_NOTE,
+            {"name": self.name, "entity_id": self.entity_id, "message": message},
+        )
+
+    def _stop_waiting_for_lock(self) -> None:
+        if self._unlock_timeout:
+            self._unlock_timeout()
+        self._unlock_timeout = self._unlock_sent = None
+
+    @callback
+    def _lock_changed(self, event: Event) -> None:
+        new = event.data["new_state"]
+        if self._unlock_sent is None or new is None or new.state != "unlocked":
+            return
+        waited = time.monotonic() - self._unlock_sent
+        self._stop_waiting_for_lock()
+        self._note(f"{new.name} reports unlocked {waited:.0f} s after the unlock was sent")
+
+    @callback
+    def _lock_silent(self, _now) -> None:
+        self._unlock_timeout = self._unlock_sent = None
+        name = self._describe(self.conf[CONF_LOCK])[0]
+        self._note(f"{name} has not reported unlocked {LOCK_WAIT} s after the unlock was sent")
+
+    @callback
+    def _transmitter_changed(self, event: Event) -> None:
+        new = event.data["new_state"]
+        if self._transmitter_asked is None or new is None:
+            return
+        wanted, asked = self._transmitter_asked
+        if new.state != wanted:
+            return
+        self._transmitter_asked = None
+        self._note(
+            f"The phone reports the transmitter {wanted} "
+            f"{time.monotonic() - asked:.0f} s after it was asked"
+        )
+
     def _set_transmitter(self, on: bool) -> None:
         if not self.conf[CONF_TRANSMITTER]:
             return
+        self._transmitter_asked = (
+            "Transmitting" if on else "Stopped",
+            time.monotonic(),
+        )
+        self._note(f"Asked the phone to turn the transmitter {'on' if on else 'off'}")
         self.hass.async_create_task(
             self._async_notify(
                 "command_ble_transmitter",

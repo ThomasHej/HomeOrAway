@@ -11,7 +11,7 @@ from homeassistant.components.logbook import (
 )
 from homeassistant.core import Event, HomeAssistant, callback
 
-from .const import DOMAIN, EVENT_CHANGED
+from .const import DOMAIN, EVENT_CHANGED, EVENT_NOTE
 
 
 @callback
@@ -28,4 +28,15 @@ def async_describe_events(
             LOGBOOK_ENTRY_ENTITY_ID: event.data["entity_id"],
         }
 
+    @callback
+    def describe_note(event: Event) -> dict[str, str]:
+        entry = {
+            LOGBOOK_ENTRY_NAME: f"{event.data['name']} presence",
+            LOGBOOK_ENTRY_MESSAGE: event.data["message"],
+        }
+        if entity_id := event.data["entity_id"]:
+            entry[LOGBOOK_ENTRY_ENTITY_ID] = entity_id
+        return entry
+
     async_describe_event(DOMAIN, EVENT_CHANGED, describe)
+    async_describe_event(DOMAIN, EVENT_NOTE, describe_note)

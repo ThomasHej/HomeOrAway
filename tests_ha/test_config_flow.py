@@ -420,3 +420,26 @@ async def test_card_is_served(hass, hass_client):
     response = await client.get("/home_or_away/card.js")
     assert response.status == 200
     assert "home-or-away-diagnostics" in await response.text()
+
+
+async def test_unlock_is_timed_in_the_activity_log(hass, anna):
+    async_mock_service(hass, "lock", "unlock")
+    hass.states.async_set("lock.front", "locked")
+    notes = []
+    hass.bus.async_listen("home_or_away_note", notes.append)
+    entry = await add_integration(hass)
+    await add_person(
+        hass, entry, anna, {**INPUT, "dry_run": False, "unlock_when_home": True}
+    )
+    controller = next(iter(entry.runtime_data.values()))
+
+    await controller._async_unlock(-60)
+    hass.states.async_set("lock.front", "unlocked")
+    await hass.async_block_till_done()
+
+    messages = [note.data["message"] for note in notes]
+    assert any(m.startswith("Sent unlock to") for m in messages)
+    assert any("reports unlocked 0 s after" in m for m in messages)
+    assert notes[-1].data["entity_id"] == "sensor.anna_presence"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+

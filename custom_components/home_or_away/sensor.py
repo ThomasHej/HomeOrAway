@@ -71,6 +71,7 @@ class PresenceSensor(SensorEntity):
         }
 
     async def async_added_to_hass(self) -> None:
+        self._controller.entity_id = self.entity_id
         self.async_on_remove(
             async_dispatcher_connect(
                 self.hass, self._controller.signal, self._update
