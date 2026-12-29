@@ -64,7 +64,7 @@ const button = (entity, text) =>
   entity ? `<button data-entity="${escape(entity)}">${escape(text)}</button>` : "";
 const secondsSince = (time) => Math.max(0, Math.floor((Date.now() - Date.parse(time)) / 1000));
 
-// "7 timer og 3 minutter": the two largest units are enough.
+// "7 hours and 3 minutes": the two largest units are enough.
 const duration = (t, seconds) => {
   const parts = [];
   let rest = seconds;

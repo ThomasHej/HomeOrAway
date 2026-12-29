@@ -15,6 +15,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
+    async_track_state_report_event,
     async_track_time_interval,
 )
 from homeassistant.helpers.storage import Store
@@ -62,6 +63,12 @@ _VERBOSE: set[str] = set()
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 # How long we wait for the lock to report that it opened.
 LOCK_WAIT = 90
+# Asking a sleeping phone to transmit is repeated, in seconds and times.
+TRANSMITTER_RETRY = 20
+TRANSMITTER_TRIES = 10
+# Values that change all the time are published at most this often.
+LIVE_INTERVAL = 30
+LIVE = ("ble_signal", "ble_receiver", "bluetooth_receivers")
 
 
 class _Named(logging.LoggerAdapter):
@@ -122,13 +129,22 @@ class Controller:
         self._unlock_timeout = None
         self._transmitter_asked: tuple[str, float] | None = None
         self._came_home: float | None = None
+        self._transmitter_on = True
+        self._transmitter_tries = 0
+        self._transmitter_retry_at = 0.0
+        # The phone's BLE Transmitter sensor, once it has been found.
+        self._phone_entity: str | None = None
+        self._phone_search_at = 0.0
+        # When the phone last reported a position, on the monotonic clock.
+        self._position_at: float | None = None
+        self._blocked = False
+        self._live_at = 0.0
 
     async def async_start(self) -> None:
         # HA only records warnings by default, so verbose mode lowers our level.
         if self.conf[CONF_VERBOSE]:
             _VERBOSE.add(self.entry_id)
             _LOGGER.setLevel(logging.DEBUG)
-        phone = transmitters(self.hass).get(self.conf[CONF_BEACON].lower())
         self.phone_check = PhoneCheck(
             self.hass,
             self.conf.get(CONF_NOTIFY),
@@ -137,7 +153,6 @@ class Controller:
                 for entity_id in (
                     self.conf.get(CONF_WIFI),
                     self.conf.get(CONF_TRACKER),
-                    phone.entity_id if phone else None,
                 )
                 if entity_id
             ],
@@ -164,44 +179,32 @@ class Controller:
         self.last_unlock = saved.get("last_unlock")
         self.reason = saved.get("reason")
         self.since = saved.get("since") or dt_util.utcnow().isoformat()
-        # HA forgets when entities last changed at a restart; its history
-        # does not. Reading it also follows a change of door or tracker.
-        if opened := await last_opened(self.hass, self._doors):
-            self.last_door = opened.isoformat()
-        if wifi := self.conf.get(CONF_WIFI):
-            self._wifi_known, since = await unchanged_since(
-                self.hass, wifi, lambda state: self._wifi_means(state.state)
-            )
-            self._wifi_since = since.isoformat() if since else None
-        if (tracker := self.conf.get(CONF_TRACKER)) and self.conf.get(CONF_ZONE):
-            self._zone_inside, since = await unchanged_since(
-                self.hass, tracker, self._inside_means
-            )
-            self._zone_since = since.isoformat() if since else None
+        try:
+            await self._read_history()
+        except Exception:  # only for display, so never a reason not to start
+            self._log.exception("Could not read the history")
 
         self._unsubs.append(
             async_track_state_change_event(
                 self.hass, self._doors, self._door_changed
             )
         )
-        watched = [
-            e for e in (self.conf.get(CONF_WIFI), self.conf.get(CONF_TRACKER)) if e
-        ]
-        if watched:
+        if wifi := self.conf.get(CONF_WIFI):
             self._unsubs.append(
-                async_track_state_change_event(
-                    self.hass, watched, self._input_changed
-                )
+                async_track_state_change_event(self.hass, [wifi], self._input_changed)
             )
+        if tracker := self.conf.get(CONF_TRACKER):
+            # Also the same position sent again.
+            for track in (
+                async_track_state_change_event,
+                async_track_state_report_event,
+            ):
+                self._unsubs.append(
+                    track(self.hass, [tracker], self._position_reported)
+                )
         if lock := self.conf.get(CONF_LOCK):
             self._unsubs.append(
                 async_track_state_change_event(self.hass, [lock], self._lock_changed)
-            )
-        if phone:
-            self._unsubs.append(
-                async_track_state_change_event(
-                    self.hass, [phone.entity_id], self._transmitter_changed
-                )
             )
         self._unsubs.append(
             bluetooth.async_register_callback(
@@ -218,13 +221,33 @@ class Controller:
                 self.hass, self._tick, timedelta(seconds=1)
             )
         )
-        if self.machine.state != AWAY:
-            self._set_transmitter(True)
+        # Whatever it was told before a restart, the phone must be heard.
+        self._ask_transmitter(True)
         self._log.debug(
             "Started in state %s, dry run %s",
             self.machine.state,
             self.conf[CONF_DRY_RUN],
         )
+
+    async def _read_history(self) -> None:
+        # HA forgets when entities last changed at a restart; its history
+        # does not. Reading it also follows a change of door or tracker.
+        if opened := await last_opened(self.hass, self._doors):
+            self.last_door = opened.isoformat()
+        if wifi := self.conf.get(CONF_WIFI):
+            self._wifi_known, since = await unchanged_since(
+                self.hass, wifi, lambda state: self._wifi_means(state.state)
+            )
+            self._wifi_since = since.isoformat() if since else None
+        if (tracker := self.conf.get(CONF_TRACKER)) and self.conf.get(CONF_ZONE):
+            self._zone_inside, since = await unchanged_since(
+                self.hass, tracker, self._inside_means
+            )
+            self._zone_since = since.isoformat() if since else None
+
+    async def async_remove(self) -> None:
+        """Forget a deleted person."""
+        await self._store.async_remove()
 
     @callback
     def async_stop(self) -> None:
@@ -236,7 +259,7 @@ class Controller:
         while self._unsubs:
             self._unsubs.pop()()
         # Never leave the phone silent with nothing left to wake it.
-        self._set_transmitter(True)
+        self._ask_transmitter(True)
 
     def _read_ble(self, now: float) -> None:
         # HA does not call back for repeated identical advertisements, so
@@ -317,6 +340,31 @@ class Controller:
         self._evaluate()
 
     @callback
+    def _position_reported(self, event: Event) -> None:
+        # At a restart HA writes the old position again. That is not a report,
+        # and is recognised by there being no position before it.
+        old = event.data.get("old_state")
+        if "old_state" not in event.data or (
+            old is not None and old.attributes.get("latitude") is not None
+        ):
+            self._position_at = time.monotonic()
+        self._evaluate()
+
+    def _transmitter(self, now: float) -> str | None:
+        """The phone's BLE Transmitter sensor, which may load after us."""
+        if self._phone_entity is None and now >= self._phone_search_at:
+            self._phone_search_at = now + LIVE_INTERVAL
+            if phone := transmitters(self.hass).get(self.conf[CONF_BEACON].lower()):
+                self._phone_entity = phone.entity_id
+                self.phone_check.add(phone.entity_id)
+                self._unsubs.append(
+                    async_track_state_change_event(
+                        self.hass, [phone.entity_id], self._transmitter_changed
+                    )
+                )
+        return self._phone_entity
+
+    @callback
     def _input_changed(self, event: Event) -> None:
         self._evaluate()
 
@@ -346,7 +394,14 @@ class Controller:
             strong=self.rssi is not None and self.rssi >= self.conf[CONF_MIN_RSSI],
             wifi=self.wifi,
             inside=self.inside,
+            position_at=self._position_at,
         )
+        if self.machine.blocked and not self._blocked:
+            self._note(
+                "The phone's signal is heard, but its position is outside the "
+                "zone, so this does not count as coming Home"
+            )
+        self._blocked = self.machine.blocked
         after = self.machine.state
         self._track_reception(now)
         if PRESENCE[before] != PRESENCE[after]:
@@ -372,10 +427,7 @@ class Controller:
             self.hass.async_create_task(self._async_unlock(self.rssi))
         if before != after:
             self._log.info("State changed from %s to %s", before, after)
-            if after == AWAY:
-                self._set_transmitter(False)
-            elif before == AWAY:
-                self._set_transmitter(True)
+        self._update_transmitter(now)
 
         published = (after, self.machine.armed, self.last_unlock)
         if published != self._published:
@@ -391,9 +443,15 @@ class Controller:
                 1,
             )
 
-        shown = (after, self.diagnostics(now))
-        if shown != self._shown:
-            self._shown = shown
+        values = self.diagnostics(now)
+        live = tuple(values.pop(key) for key in LIVE)
+        shown = (after, values)
+        # Every update is a row in the database.
+        if self._shown is None or shown != self._shown[0] or (
+            live != self._shown[1] and now >= self._live_at
+        ):
+            self._shown = (shown, live)
+            self._live_at = now + LIVE_INTERVAL
             async_dispatcher_send(self.hass, self.signal)
 
     def _explain(self) -> str:
@@ -471,7 +529,6 @@ class Controller:
     def diagnostics(self, now: float) -> dict:
         """Everything the decision depends on, for the sensor's attributes."""
         wifi = self.conf.get(CONF_WIFI)
-        phone = transmitters(self.hass).get(self.conf[CONF_BEACON].lower())
         doors = []
         for door in self._doors:
             name, state = self._describe(door)
@@ -505,7 +562,7 @@ class Controller:
             "doors": doors,
             "lock_entity": lock,
             "lock_state": self._describe(lock)[1] if lock else None,
-            "transmitter_entity": phone.entity_id if phone else None,
+            "transmitter_entity": self._transmitter(now),
             "wifi_entity": wifi,
             "wifi_connected": self.wifi if wifi else None,
             "wifi_value": self._describe(wifi)[1] if wifi else None,
@@ -567,7 +624,9 @@ class Controller:
         self._stop_waiting_for_lock()
         if state == "unlocked":
             self._note(f"Sent unlock to {name}, which already reported unlocked")
+            waiting = False
         else:
+            waiting = True
             self._note(f"Sent unlock to {name}")
             self._unlock_sent = time.monotonic()
             self._unlock_timeout = async_call_later(
@@ -583,7 +642,9 @@ class Controller:
             self._note(f"The unlock of {name} failed")
             await self._async_notify("Could not unlock the door")
         else:
-            await self._async_notify("Door unlocked")
+            # Otherwise the message waits for the lock to say so.
+            if not waiting:
+                await self._async_notify("Door unlocked")
 
     def _note(self, message: str) -> None:
         """A line for Home Assistant's activity log."""
@@ -601,17 +662,21 @@ class Controller:
     @callback
     def _lock_changed(self, event: Event) -> None:
         new = event.data["new_state"]
-        if self._unlock_sent is None or new is None or new.state != "unlocked":
+        if self._unlock_sent is None or new is None or new.state not in (
+            "unlocked",
+            "open",
+        ):
             return
         waited = time.monotonic() - self._unlock_sent
         self._stop_waiting_for_lock()
         self._note(f"{new.name} reports unlocked {waited:.0f} s after the unlock was sent")
+        self.hass.async_create_task(self._async_notify("Door unlocked"))
 
-    @callback
-    def _lock_silent(self, _now) -> None:
+    async def _lock_silent(self, _now) -> None:
         self._unlock_timeout = self._unlock_sent = None
         name = self._describe(self.conf[CONF_LOCK])[0]
         self._note(f"{name} has not reported unlocked {LOCK_WAIT} s after the unlock was sent")
+        await self._async_notify("The lock has not confirmed that it unlocked")
 
     @callback
     def _transmitter_changed(self, event: Event) -> None:
@@ -622,24 +687,54 @@ class Controller:
         if new.state != wanted:
             return
         self._transmitter_asked = None
+        self._transmitter_tries = 0
         self._note(
             f"The phone reports the transmitter {wanted} "
             f"{time.monotonic() - asked:.0f} s after it was asked"
         )
 
-    def _set_transmitter(self, on: bool) -> None:
+    def _update_transmitter(self, now: float) -> None:
+        """Off while the zone says you are away, on again at the first sign."""
         if not self.conf[CONF_TRANSMITTER]:
             return
-        self._transmitter_asked = (
-            "Transmitting" if on else "Stopped",
-            time.monotonic(),
+        # The zone's answer is used at once here: waiting for it to settle
+        # would only bring the signal back later.
+        on = bool(
+            self.machine.state != AWAY
+            or not self.machine.by_zone
+            or self.inside
+            or self.wifi
         )
-        self._note(f"Asked the phone to turn the transmitter {'on' if on else 'off'}")
-        self.hass.async_create_task(
-            self._async_notify(
-                "command_ble_transmitter",
-                {"command": "turn_on" if on else "turn_off"},
+        if on != self._transmitter_on:
+            self._transmitter_on = on
+            self._transmitter_asked = ("Transmitting" if on else "Stopped", now)
+            self._transmitter_tries = 1 if on else 0
+            self._note(
+                f"Asked the phone to turn the transmitter {'on' if on else 'off'}"
             )
+        elif self._transmitter_tries and self.ble_present:
+            self._transmitter_tries = 0
+            return
+        elif self._transmitter_tries and now >= self._transmitter_retry_at:
+            self._transmitter_tries += 1
+        else:
+            return
+        self._transmitter_retry_at = now + TRANSMITTER_RETRY
+        last = self._transmitter_tries >= TRANSMITTER_TRIES
+        if last:
+            self._transmitter_tries = 0
+        # The last one may wait for a phone that cannot be reached now.
+        self._ask_transmitter(on, now_or_never=on and not last)
+
+    def _ask_transmitter(self, on: bool, now_or_never: bool = False) -> None:
+        if not self.conf[CONF_TRANSMITTER]:
+            return
+        # High priority also reaches a sleeping phone.
+        data = {"command": "turn_on" if on else "turn_off", "priority": "high"}
+        if now_or_never:
+            data["ttl"] = 0
+        self.hass.async_create_task(
+            self._async_notify("command_ble_transmitter", data)
         )
 
     async def _async_notify(self, message: str, data: dict | None = None) -> None:

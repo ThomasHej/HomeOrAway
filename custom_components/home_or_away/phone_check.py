@@ -38,6 +38,10 @@ class PhoneCheck:
         self.calls: list[dict] = []
         self._unsubs: list[Callable] = []
 
+    def add(self, entity_id: str) -> None:
+        """Another entity of the phone, found after we started."""
+        self._phone.append(entity_id)
+
     def snapshot(self) -> dict:
         """A copy, so that Home Assistant sees when it has changed."""
         return {

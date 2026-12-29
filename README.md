@@ -154,7 +154,7 @@ are at home, raise the silence settings. *Verbose logging* shows the gaps.
 |---|---|
 | Signal strength needed to count as home | -100 accepts any strength; -80 requires a stronger signal. Does not affect leaving. |
 | Dry run | Notifies instead of unlocking. It does not stop your own automations. |
-| Turn BLE Transmitter off | Saves some battery outside the zone. If the "turn on" message is missed when you come back, unlocking will not work. |
+| Turn BLE Transmitter off | Saves some battery outside the zone. If the "turn on" message is missed when you come back, unlocking will not work. The phone is asked as soon as it is in the zone or on your Wi-Fi, and up to 10 times until it is heard. |
 | Verbose logging | Writes events and signal strength to the Home Assistant log. |
 
 ## Presence sensor
@@ -246,6 +246,8 @@ English and has these sections:
 - **Detection of returning** (when Nearby or Away): zone, Wi-Fi and Bluetooth,
   and whether the door will unlock.
 
+The signal strength is updated at most every 30 seconds, to spare the database.
+
 The card and Home Assistant's activity log say **why** presence last changed.
 
 The activity log also times what happens when you come home: when the unlock was
@@ -280,7 +282,7 @@ Words used below (times are the defaults and can be changed):
 | Silent 30 s | Not heard by any receiver for 30 s |
 | Door opened + silent 10 s | The silence **started** within 60 s of the door opening and has lasted 10 s. Meanwhile the card shows *Leaving?* and the sensor still says *Home* |
 | Wi-Fi dropped | The phone **was** on your home Wi-Fi and then left it, around the time it went silent |
-| Outside zone | The phone's reported location is outside the zone |
+| Outside zone | The phone has reported a location outside the zone since it was last heard. An older one does not count |
 | Strong enough | At or above *Signal strength needed to count as home* |
 
 ### Rules by setup
@@ -391,6 +393,11 @@ System → Logs* and load the full log. Search for `home_or_away`.
 - A dropout of 30 s or more right after you use the door unlocks it when the
   phone is heard again.
 - Anyone standing at the door with you gets in too.
+- The phone's Bluetooth signal is fixed and not encrypted. Someone who records it
+  near you can replay it at your door while you are away, and the door will
+  unlock. While you are *Away*, a signal is ignored for 2 minutes after the phone
+  reports a position outside the zone (unless it is on your Wi-Fi). That makes
+  this harder, not impossible.
 - With *Turn BLE Transmitter off* enabled, if the "turn on" message is missed
   when you come back into the zone, unlocking will not work. It is off by default.
 

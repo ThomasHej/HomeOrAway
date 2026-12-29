@@ -443,3 +443,119 @@ async def test_unlock_is_timed_in_the_activity_log(hass, anna):
     assert notes[-1].data["entity_id"] == "sensor.anna_presence"
     assert await hass.config_entries.async_unload(entry.entry_id)
 
+
+OUTSIDE = {"latitude": 10.0, "longitude": 10.0, "gps_accuracy": 10}
+
+
+async def with_transmitter(hass, anna):
+    phone(hass, anna, "pixel", UUID_1)
+    hass.states.async_set(
+        "zone.block", "0", {"latitude": 55.0, "longitude": 12.0, "radius": 100}
+    )
+    calls = async_mock_service(hass, "notify", "mobile_app_pixel")
+    entry = await add_integration(hass)
+    await add_person(
+        hass,
+        entry,
+        anna,
+        {
+            **INPUT,
+            "phone_tracker": "device_tracker.pixel",
+            "zone": "zone.block",
+            "notify_service": "mobile_app_pixel",
+            "control_transmitter": True,
+        },
+    )
+    calls.clear()
+    return entry, next(iter(entry.runtime_data.values())), calls
+
+
+async def test_the_transmitter_is_asked_until_the_phone_is_heard(
+    hass, anna, monkeypatch
+):
+    entry, controller, calls = await with_transmitter(hass, anna)
+    controller.machine.state = "away"
+    controller.machine.by_zone = True
+    hass.states.async_set("device_tracker.pixel", "not_home", OUTSIDE)
+    await hass.async_block_till_done()
+    assert [c.data["data"]["command"] for c in calls] == ["turn_off"]
+
+    # Back in the zone: asked at once, before the position has settled.
+    calls.clear()
+    hass.states.async_set(
+        "device_tracker.pixel", "home", {**OUTSIDE, "latitude": 55.0, "longitude": 12.0}
+    )
+    await hass.async_block_till_done()
+    assert controller.machine.state == "away"
+    assert [c.data["data"] for c in calls] == [
+        {"command": "turn_on", "priority": "high", "ttl": 0}
+    ]
+    controller._evaluate()
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+    controller._transmitter_retry_at = 0
+    controller._evaluate()
+    await hass.async_block_till_done()
+    assert len(calls) == 2
+
+    heard = SimpleNamespace(time=time.monotonic(), rssi=-60, source="shelly")
+    monkeypatch.setattr(
+        "custom_components.home_or_away.controller.last_heard", lambda *_: heard
+    )
+    controller._evaluate()
+    controller._transmitter_retry_at = 0
+    controller._evaluate()
+    await hass.async_block_till_done()
+    commands = [c for c in calls if c.data["message"] == "command_ble_transmitter"]
+    assert len(commands) == 2
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_restored_position_is_not_a_report(hass, anna):
+    entry, controller, _ = await with_transmitter(hass, anna)
+    hass.states.async_set("device_tracker.pixel", "unavailable")
+    hass.states.async_set("device_tracker.pixel", "not_home", OUTSIDE)
+    await hass.async_block_till_done()
+    assert controller.inside is False
+    assert controller._position_at is None
+    # The same position sent again is one.
+    hass.states.async_set("device_tracker.pixel", "not_home", OUTSIDE)
+    await hass.async_block_till_done()
+    assert controller._position_at is not None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_signal_changes_are_not_all_published(hass, anna, monkeypatch):
+    entry = await add_integration(hass)
+    await add_person(hass, entry, anna, INPUT)
+    controller = next(iter(entry.runtime_data.values()))
+    heard = SimpleNamespace(time=time.monotonic(), rssi=-60, source="shelly")
+    monkeypatch.setattr(
+        "custom_components.home_or_away.controller.last_heard", lambda *_: heard
+    )
+    controller._evaluate()
+
+    def shown():
+        return hass.states.get("sensor.anna_presence").attributes["ble_signal"]
+
+    assert shown() == -60
+    heard.rssi = -70
+    controller._evaluate()
+    assert shown() == -60
+    controller._live_at = 0
+    controller._evaluate()
+    assert shown() == -70
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_history_errors_do_not_stop_the_start(hass, anna, monkeypatch):
+    async def broken(*_):
+        raise RuntimeError
+
+    monkeypatch.setattr(
+        "custom_components.home_or_away.controller.last_opened", broken
+    )
+    entry = await add_integration(hass)
+    await add_person(hass, entry, anna, INPUT)
+    assert hass.states.get("sensor.anna_presence").state == "home"
+    assert await hass.config_entries.async_unload(entry.entry_id)

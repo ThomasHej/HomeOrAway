@@ -129,11 +129,17 @@ def _remove_detail_sensors(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 async def async_setup_entry(hass: HomeAssistant, entry: HomeOrAwayEntry) -> bool:
     _remove_detail_sensors(hass, entry)
-    controllers = {}
-    for subentry in entry.subentries.values():
-        controller = Controller(hass, subentry)
-        await controller.async_start()
-        controllers[subentry.subentry_id] = controller
+    controllers: dict[str, Controller] = {}
+    try:
+        for subentry in entry.subentries.values():
+            controller = Controller(hass, subentry)
+            await controller.async_start()
+            controllers[subentry.subentry_id] = controller
+    except Exception:
+        # Do not leave the others running without their sensors.
+        for controller in controllers.values():
+            controller.async_stop()
+        raise
     entry.runtime_data = controllers
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Also fires when a person is added, changed or removed.
@@ -149,4 +155,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: HomeOrAwayEntry) -> boo
 
 
 async def _async_reload(hass: HomeAssistant, entry: HomeOrAwayEntry) -> None:
+    deleted = [
+        controller
+        for subentry_id, controller in entry.runtime_data.items()
+        if subentry_id not in entry.subentries
+    ]
     await hass.config_entries.async_reload(entry.entry_id)
+    for controller in deleted:
+        await controller.async_remove()

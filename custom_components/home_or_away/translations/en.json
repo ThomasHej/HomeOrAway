@@ -12,14 +12,6 @@
   },
   "entity": {
     "sensor": {
-      "state": {
-        "state": {
-          "home": "Home",
-          "leaving": "Leaving?",
-          "away_nearby": "Away, nearby",
-          "away": "Away"
-        }
-      },
       "presence": {
         "state": {
           "home": "Home",

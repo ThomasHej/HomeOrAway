@@ -24,18 +24,24 @@ class Phone:
         self.wifi = wifi
         self.inside = inside
         self.unlocks = 0
+        # Whether the phone keeps reporting its position.
+        self.reporting = True
+        self.position_at = None
 
     def run(self, seconds):
         for _ in range(seconds):
             self.now += 1
             if self.ble:
                 self.heard_at = self.now
+            if self.reporting:
+                self.position_at = self.now
             self.unlocks += self.machine.update(
                 self.now,
                 heard_at=self.heard_at,
                 strong=self.strong,
                 wifi=self.wifi,
                 inside=self.inside,
+                position_at=self.position_at,
             )
         return self.machine.state
 
@@ -123,7 +129,32 @@ class MachineTest(unittest.TestCase):
         self.assertEqual(phone.run(60), m.HOME)
         phone.ble = False
         self.assertEqual(phone.run(30), m.AWAY)
+        phone.inside = True
         phone.come_back()
+        self.assertEqual(phone.unlocks, 1)
+
+    def test_an_old_position_does_not_make_you_away(self):
+        phone = Phone(wifi=True, inside=False)
+        phone.run(5)
+        # The phone never reported coming back into the zone.
+        phone.reporting = False
+        phone.run(600)
+        phone.ble = phone.wifi = False
+        self.assertEqual(phone.run(35), m.AWAY_NEARBY)
+        phone.come_back()
+        self.assertEqual(phone.unlocks, 0)
+
+    def test_a_signal_at_the_door_while_the_phone_is_elsewhere(self):
+        phone = Phone(inside=True)
+        phone.walk_out(60, inside=False)
+        self.assertEqual(phone.run(60), m.AWAY)
+        self.assertEqual(phone.come_back(), m.AWAY)
+        self.assertTrue(phone.machine.blocked)
+        phone.reporting = False
+        self.assertEqual(phone.run(118), m.AWAY)
+        self.assertEqual(phone.unlocks, 0)
+        # Without news the position no longer counts.
+        self.assertEqual(phone.run(2), m.HOME)
         self.assertEqual(phone.unlocks, 1)
 
     def test_zone_and_wifi_bring_you_nearby_not_home(self):
@@ -205,9 +236,13 @@ class ReasonTest(unittest.TestCase):
             "Door opened, then no Bluetooth for 11 s (10 s is enough). "
             "Last heard 4 s after the door",
         )
-        machine.update(60, heard_at=5, strong=False, wifi=False, inside=False)
+        machine.update(
+            60, heard_at=5, strong=False, wifi=False, inside=False, position_at=60
+        )
         self.assertEqual(machine.state, m.AWAY_NEARBY)
-        machine.update(120, heard_at=5, strong=False, wifi=False, inside=False)
+        machine.update(
+            120, heard_at=5, strong=False, wifi=False, inside=False, position_at=60
+        )
         self.assertEqual(
             machine.reason,
             "Outside the zone, not on Wi-Fi and no Bluetooth for 115 s",
