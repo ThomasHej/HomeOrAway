@@ -255,6 +255,10 @@ sent and how long the lock took to report it, when the door opened, when the
 phone was asked to turn its transmitter on or off and when it answered, and when
 the phone's position moved into or out of the zone.
 
+The *Door unlocked* message is sent when the lock reports unlocked or the door
+opens, whichever comes first. Some locks report up to half a minute late. If
+neither happens within 90 seconds, you are told that the lock has not confirmed.
+
 *Details* opens Home Assistant's own dialog for that entity, with its history.
 
 ## How it works

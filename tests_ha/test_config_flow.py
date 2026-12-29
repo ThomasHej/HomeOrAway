@@ -444,6 +444,63 @@ async def test_unlock_is_timed_in_the_activity_log(hass, anna):
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+@pytest.mark.parametrize("lock_reports", [True, False])
+async def test_an_opened_door_confirms_the_unlock(
+    hass, anna, monkeypatch, lock_reports
+):
+    async_mock_service(hass, "lock", "unlock")
+    hass.states.async_set("lock.front", "locked")
+    hass.states.async_set("binary_sensor.front", "off")
+    notes = []
+    hass.bus.async_listen("home_or_away_note", notes.append)
+    entry = await add_integration(hass)
+    await add_person(
+        hass, entry, anna, {**INPUT, "dry_run": False, "unlock_when_home": True}
+    )
+    controller = next(iter(entry.runtime_data.values()))
+    sent = []
+
+    async def notify(message, *args, **kwargs):
+        sent.append(message)
+
+    monkeypatch.setattr(controller, "_async_notify", notify)
+
+    # A door that opens without an unlock says nothing about the lock.
+    hass.states.async_set("binary_sensor.front", "on")
+    await hass.async_block_till_done()
+    hass.states.async_set("binary_sensor.front", "off")
+    await hass.async_block_till_done()
+    assert sent == []
+
+    await controller._async_unlock(-60)
+    assert sent == []
+    for state in ("on", "off", "on"):
+        hass.states.async_set("binary_sensor.front", state)
+        await hass.async_block_till_done()
+    assert sent == ["Door unlocked"]
+
+    if lock_reports:
+        hass.states.async_set("lock.front", "unlocked")
+    else:
+        await controller._lock_silent(None)
+    await hass.async_block_till_done()
+
+    assert sent == ["Door unlocked"]
+    messages = [note.data["message"] for note in notes]
+    assert sum("before the lock reported unlocked" in m for m in messages) == 1
+    late = "reports unlocked 0 s after" if lock_reports else "has not reported"
+    assert any(late in m for m in messages)
+
+    # The next unlock starts afresh.
+    hass.states.async_set("lock.front", "locked")
+    await hass.async_block_till_done()
+    await controller._async_unlock(-60)
+    hass.states.async_set("lock.front", "unlocked")
+    await hass.async_block_till_done()
+    assert sent == ["Door unlocked"] * 2
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
 OUTSIDE = {"latitude": 10.0, "longitude": 10.0, "gps_accuracy": 10}
 
 

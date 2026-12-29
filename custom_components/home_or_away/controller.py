@@ -126,6 +126,7 @@ class Controller:
         self.entity_id: str | None = None
         # When things were asked for, to say how long the answer took.
         self._unlock_sent: float | None = None
+        self._opened_first = False
         self._unlock_timeout = None
         self._transmitter_asked: tuple[str, float] | None = None
         self._came_home: float | None = None
@@ -320,6 +321,14 @@ class Controller:
                 f"{now - self._came_home:.0f} s after coming Home"
             )
             self._came_home = None
+        if self._unlock_sent is not None and not self._opened_first:
+            # An open door is unlocked, however late the lock's own report is.
+            self._opened_first = True
+            self._note(
+                f"The door opened {now - self._unlock_sent:.0f} s after the unlock "
+                "was sent, before the lock reported unlocked"
+            )
+            self.hass.async_create_task(self._async_notify("Door unlocked"))
         self._read_ble(now)
         if self._heard_at is not None:
             self.machine.last_heard = max(self.machine.last_heard, self._heard_at)
@@ -658,6 +667,7 @@ class Controller:
         if self._unlock_timeout:
             self._unlock_timeout()
         self._unlock_timeout = self._unlock_sent = None
+        self._opened_first = False
 
     @callback
     def _lock_changed(self, event: Event) -> None:
@@ -668,15 +678,19 @@ class Controller:
         ):
             return
         waited = time.monotonic() - self._unlock_sent
+        opened_first = self._opened_first
         self._stop_waiting_for_lock()
         self._note(f"{new.name} reports unlocked {waited:.0f} s after the unlock was sent")
-        self.hass.async_create_task(self._async_notify("Door unlocked"))
+        if not opened_first:
+            self.hass.async_create_task(self._async_notify("Door unlocked"))
 
     async def _lock_silent(self, _now) -> None:
-        self._unlock_timeout = self._unlock_sent = None
+        opened_first = self._opened_first
+        self._stop_waiting_for_lock()
         name = self._describe(self.conf[CONF_LOCK])[0]
         self._note(f"{name} has not reported unlocked {LOCK_WAIT} s after the unlock was sent")
-        await self._async_notify("The lock has not confirmed that it unlocked")
+        if not opened_first:
+            await self._async_notify("The lock has not confirmed that it unlocked")
 
     @callback
     def _transmitter_changed(self, event: Event) -> None:
